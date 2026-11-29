@@ -435,7 +435,7 @@ Every live-session decision a client used to make: the verdict it shows, OCR set
 | `session.completion` | `verdict`, `zoned`, `zone_holds`, `zone_count`, `multi_view`, `view_done`, `views_left`, `done_results`, `ticks_on_view`, `fail_ticks`, `window_frames`, `fail_frames`, `tick_ms`, `await?`, `finish?` | `{ action: "none"|"view"|"finish", result?, view_result?, fail_ticks }` — `await` (the still's view is in await mode) never ends the still; `finish` (the operator pressed Finish) ends it now with the `stop` result |
 | `session.next_view` | `proposals`, `proposal`, `window_frames`, `tick_ms` | `{ proposals, adopt? }` |
 | `session.anchor_search` | `ticks`, `fail_frames`, `tick_ms` | `{ ticks, missing }` |
-| `session.router_completion` | `ready`, `any_value`, `fail_ticks`, `fail_frames`, `tick_ms` | `{ result?, fail_ticks }` |
+| `session.router_completion` | `ready`, `any_value`, `seen`, `started`, `fail_ticks`, `fail_frames`, `tick_ms` | `{ result?, fail_ticks, started }` — the fail grace starts with the first read of anything (`seen`); `started` is handed back |
 | `session.switch_wait` | `delay` (s), `t` (s), `detections` (count this tick), `since?` (s, handed back) | `{ since?, due, progress }` — after a finished run the next starts once nothing has been seen for `delay`; `progress` (0–1) is how much of `delay` has passed empty; a detection resets the wait; `delay` 0 never switches |
 | `session.ticks_for_frames` | `frames`, `tick_ms` | `{ ticks }` — phone frames (12 fps) as ticks, never under two |
 | `session.stop` | `verdict?` | `{ result }` — a manual stop passes only on a complete pass |

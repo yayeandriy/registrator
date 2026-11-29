@@ -20,8 +20,10 @@
 --                              want_presence, presence_scored } }
 --     -> { publish, candidate, hits, fingerprint }
 --   anchor_search { ticks, fail_frames, tick_ms } -> { ticks, missing }
---   router_completion { ready, any_value, fail_ticks, fail_frames, tick_ms }
---     -> { result? = "pass"|"fail", fail_ticks }
+--   router_completion { ready, any_value, seen, started, fail_ticks,
+--                       fail_frames, tick_ms }
+--     -> { result? = "pass"|"fail", fail_ticks, started }
+--     `seen`: this picture read anything; `started` is handed back.
 --   switch_wait { delay, t, detections, since? } -> { since?, due, progress }
 --     seconds; `since` is when the camera last went empty, handed back.
 --   ticks_for_frames { frames, tick_ms } -> { ticks }
@@ -295,18 +297,20 @@ function session.anchor_search(input)
 end
 
 -- Router scan: PASS once every value is in; FAIL only after the scan has
--- come up empty for the grace. Any value read resets the grace — date /
--- time often land before the barcode does.
+-- come up empty for the grace. The grace starts with the first read of
+-- anything (text or code), so an empty table never fails. Any value read
+-- resets it — date / time often land before the barcode does.
 function session.router_completion(input)
+    local started = input.started == true or input.seen == true
     if input.ready then
-        return { result = "pass", fail_ticks = 0 }
+        return { result = "pass", fail_ticks = 0, started = started }
     end
-    if input.any_value then
-        return { fail_ticks = 0 }
+    if input.any_value or not started then
+        return { fail_ticks = 0, started = started }
     end
     local ticks = (input.fail_ticks or 0) + 1
     local grace = session.ticks(math.max(1, input.fail_frames or 1), input.tick_ms)
-    return { result = ticks >= grace and "fail" or nil, fail_ticks = ticks }
+    return { result = ticks >= grace and "fail" or nil, fail_ticks = ticks, started = true }
 end
 
 -- After a finished run, the next one starts once the camera has seen

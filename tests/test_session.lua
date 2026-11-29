@@ -121,10 +121,17 @@ local partial = session.router_completion({ any_value = true, fail_ticks = 5, fa
 t.eq(partial.result, nil, "a partial read keeps reading")
 t.eq(partial.fail_ticks, 0, "a partial read resets the grace")
 local r = { fail_ticks = 0 }
-r = session.router_completion({ fail_ticks = r.fail_ticks, fail_frames = 12, tick_ms = 700 })
-t.eq(r.result, nil, "one empty tick is not a fail")
-r = session.router_completion({ fail_ticks = r.fail_ticks, fail_frames = 12, tick_ms = 700 })
-t.eq(r.result, "fail", "an empty scan fails after the grace")
+for _ = 1, 5 do
+    r = session.router_completion({ fail_ticks = r.fail_ticks, fail_frames = 12, tick_ms = 700 })
+end
+t.eq(r.result, nil, "nothing read yet never fails")
+t.eq(r.fail_ticks, 0, "and the grace has not started")
+t.eq(r.started, false, "the scan waits for a first read")
+r = session.router_completion({ seen = true, fail_ticks = r.fail_ticks, fail_frames = 12, tick_ms = 700 })
+t.eq(r.started, true, "a first read starts the scan")
+t.eq(r.result, nil, "one unmatched tick is not a fail")
+r = session.router_completion({ started = r.started, fail_ticks = r.fail_ticks, fail_frames = 12, tick_ms = 700 })
+t.eq(r.result, "fail", "a started scan fails after the grace")
 
 -- Zones: a visible zone locks once; the other stays pending.
 local live = { rows = { { object_id = "pin", label = "pin", status = "matched" } } }
