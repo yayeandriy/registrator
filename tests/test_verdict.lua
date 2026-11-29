@@ -182,6 +182,17 @@ local held_ok = rt(verdict.from_presence({
 })).verdict.rows[1]
 t.is_nil(held_ok.lacks, "a matched row lacks nothing")
 
+-- Presence extras: each one a row, so a failed view says what is extra.
+local extras = rt(verdict.from_presence({ presence = {
+    matched = 1, total = 1, extra = 1,
+    objects = { { id = "a", status = "matched", yolo_classes = { "crab" }, match_kind = "yolo" } },
+    extra_detections = { { label = "square", confidence = 0.8, kind = "yolo" } },
+} })).verdict
+t.eq(extras.result, "fail", "an extra fails the view")
+t.eq(#extras.rows, 2, "and lists as a row")
+t.eq(extras.rows[2].status, "extra", "with the extra status")
+t.eq(extras.rows[2].label, "square", "named by what was seen")
+
 -- Presence labels: text rows by their expected text, parts by class.
 local labels = rt(verdict.from_presence({ presence = { matched = 0, total = 3, extra = 0, objects = {
     { id = "a", yolo_classes = {}, ocr_values = { "26050D" }, status = "missing", match_kind = "ocr" },

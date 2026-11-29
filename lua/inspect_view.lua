@@ -81,23 +81,31 @@ local function anchor_class_keys(object)
     return keys
 end
 
-local function presence_only(o)
-    local presence, spatial = false, false
+local function runs(o, routine)
     for _, r in ipairs(o.routines or {}) do
-        presence, spatial = presence or r == "presence_validate", spatial or r == "spatial_validate"
+        if r == routine then
+            return true
+        end
     end
-    return presence and not spatial
+    return false
+end
+
+local function presence_only(o)
+    return runs(o, "presence_validate") and not runs(o, "spatial_validate")
 end
 
 -- The placements that tell views apart: each view's anchors, or every
--- placement of a view with no anchor whose placements are all Presence.
+-- placement of a view with no anchor whose placements are all Presence. A
+-- part the view must not hold neither tells it apart nor stops the others.
 local function view_tips(objects)
     local open, all = {}, {}
     local function walk(nodes)
         for _, o in ipairs(nodes or {}) do
-            all[#all + 1] = o
             local vid = tostring(o.profile_view_id or NIL_ID)
-            open[vid] = open[vid] ~= false and not o.is_anchor and presence_only(o)
+            if not runs(o, "absence_validate") then
+                all[#all + 1] = o
+                open[vid] = open[vid] ~= false and not o.is_anchor and presence_only(o)
+            end
             walk(o.children)
         end
     end

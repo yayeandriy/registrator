@@ -3,17 +3,19 @@
 --
 --   verdict.lines { rows = { Row }, objects = { { id, routines } } }
 --     -> { lines = { { outcome = "pass"|"pending"|"fail",
---                      routine = "presence"|"spatial"|"both"|"extra" } } }
+--                      routine = "presence"|"spatial"|"both"|"absence"|"extra" } } }
 --
 -- `lines` is aligned with `rows`. Matched passes, pending waits, any other
 -- status (extra and unknown spellings too) fails. An extra row is listed
--- as extra; another row under its object's routines, Presence when the
--- object runs neither or is not in `objects`.
+-- as extra; another row under its object's routines (Absence for a part the
+-- view must not hold), Presence when the object runs none or is not in
+-- `objects`.
 
 local lines = {}
 
 local PRESENCE = "presence_validate"
 local SPATIAL = "spatial_validate"
+local ABSENCE = "absence_validate"
 
 local function outcome(status)
     if status == "matched" then
@@ -41,7 +43,9 @@ local function routine(row, by_id)
         return "extra"
     end
     local runs = (row.object_id and by_id[row.object_id]) or {}
-    if runs[SPATIAL] and runs[PRESENCE] then
+    if runs[ABSENCE] then
+        return "absence"
+    elseif runs[SPATIAL] and runs[PRESENCE] then
         return "both"
     elseif runs[SPATIAL] then
         return "spatial"

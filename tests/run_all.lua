@@ -20,6 +20,7 @@ local suites = {
     "test_presence_anywhere.lua",
     "test_presence_joint_read.lua",
     "test_presence_latch.lua",
+    "test_presence_absence.lua",
     "test_zone.lua",
     "test_live.lua",
     "test_wrapper.lua",

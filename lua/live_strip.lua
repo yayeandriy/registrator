@@ -3,6 +3,7 @@
 
 local SPATIAL_ROUTINE = "spatial_validate"
 local PRESENCE_ROUTINE = "presence_validate"
+local ABSENCE_ROUTINE = "absence_validate"
 
 local function has_routine(o, name)
     for _, r in ipairs(o.routines or {}) do
@@ -19,6 +20,11 @@ end
 
 local function has_presence(o)
     return has_routine(o, PRESENCE_ROUTINE)
+end
+
+-- Counted, or one the view must not hold: Presence judges it either way.
+local function presence_judged(o)
+    return has_presence(o) or has_routine(o, ABSENCE_ROUTINE)
 end
 
 local function is_ocr_kind(kind)
@@ -115,7 +121,7 @@ local function strip_unlinked_presence_extras(result, expected, catalog)
     local profile = scored_class_keys(expected, catalog)
     local kept = {}
     for _, d in ipairs(result.extra_detections or {}) do
-        if keep_profile_surplus_extra(d.label, d.matched_label, profile) then
+        if d.absent or keep_profile_surplus_extra(d.label, d.matched_label, profile) then
             kept[#kept + 1] = d
         end
     end
@@ -176,7 +182,7 @@ end
 local function strip_ocr_presence_extras(result)
     local kept = {}
     for _, d in ipairs(result.extra_detections or {}) do
-        if not is_ocr_kind(d.kind) then
+        if d.absent or not is_ocr_kind(d.kind) then
             kept[#kept + 1] = d
         end
     end
@@ -210,7 +216,7 @@ local function presence_only_labels(expected)
     end
     local function walk(nodes)
         for _, o in ipairs(nodes or {}) do
-            if has_presence(o) and not has_spatial(o) then
+            if presence_judged(o) and not has_spatial(o) then
                 for _, c in ipairs(o.yolo_classes or {}) do
                     insert(c)
                 end

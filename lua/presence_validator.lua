@@ -8,9 +8,9 @@
 --   given a profile tree + a flat set of YOLO/OCR detections, is each
 --   presence / OCR expectation accounted for?
 --
--- Who participates (aligned with Constructor Presence rail):
---   - `presence == true`, or
---   - non-empty `ocr_values` (text-only parts may seed OCR with Presence Off)
+-- Who participates: `presence == true`, or non-empty `ocr_values` (text-only
+-- parts may seed OCR with Presence Off). A part the view must not hold
+-- (`absence_validate`) is judged last by `presence_absence.lua`.
 --
 -- Matching rules (modalities are independent — never cross-fallback):
 --   - Location-free: a part counts once each of its classes has a box and
@@ -34,22 +34,15 @@
 --     fewest of their detections claim first, so a part whose text is in
 --     the frame takes the shared-class box before one whose text is not.
 
--- Extras (YOLO-only):
---   - Unclaimed YOLO boxes, only if at least one YOLO check ran.
---   - Unused OCR is never EXTRA (hosts filter to expected needles; noise
---     must not flood Matched/Mistakes).
---   - `loose_match == true` (on the **profile object**):
---     leftover YOLO boxes of that object's classes are not extras
---     once at least as many presence instances are matched as are
---     placed. Surplus occurrences do not fail the object.
---     The same catalog component may be loose in one profile and
---     strict in another. Spatial validation ignores this flag.
+-- Extras: unclaimed YOLO boxes, only if at least one YOLO check ran. Unused
+-- OCR is never an extra (hosts filter to expected needles), except a read of
+-- a part the view must not hold. `loose_match == true` (on the profile
+-- object): leftover boxes of its classes are not extras once as many
+-- instances are matched as placed. Spatial validation ignores this flag.
 --
--- Toggleable module — catalog-anchored extras (`opts.anchor_extras`):
---   Off by default; zero behavior change for any existing caller. When a
---   host also passes `catalog` (every project component, not just the
---   active profile — same shape as an expected object's class/OCR fields)
---   and sets `opts.anchor_extras = true`, unclaimed YOLO boxes are
+-- Catalog-anchored extras (`opts.anchor_extras`, off by default): with
+-- `catalog` (every project component, same shape as an expected object's
+-- class/OCR fields), unclaimed YOLO boxes are
 --   clustered by proximity into full-class-set instances per catalog
 --   signature (`catalog_instances.lua`) and named from the catalog via
 --   interior OCR (`presence_catalog.lua`):
@@ -84,8 +77,8 @@
 --     score, matched, total, extra,
 --   }
 --
--- Needs `class_match`, `expected`, `matcher`, `presence_ocr` and
--- `presence_catalog` (composed by `bundles.json`).
+-- Needs `class_match`, `expected`, `matcher`, `presence_ocr`,
+-- `presence_catalog` and `presence_absence` (composed by `bundles.json`).
 
 local function first_component_id(o)
     if type(o.component_ids) == "table" and o.component_ids[1] then
@@ -107,6 +100,7 @@ local function flatten(objects, out)
             is_anchor = o.is_anchor == true,
             loose_match = o.loose_match == true,
             vision_model_id = o.vision_model_id,
+            absent = presence_absence.is_absent(o),
         })
         if o.children then
             flatten(o.children, out)
@@ -322,10 +316,12 @@ local function presence_validator(input)
     local matched = 0
     local expect_yolo = false
 
-    local parts = {}
+    local parts, absent = {}, {}
     for at, o in ipairs(expected_flat) do
         local has_ocr = #(o.ocr_values or {}) > 0
-        if (o.presence or has_ocr) and (has_ocr or has_yolo(o)) then
+        if o.absent then
+            absent[#absent + 1] = o
+        elseif (o.presence or has_ocr) and (has_ocr or has_yolo(o)) then
             parts[#parts + 1] = { o = o, at = at, lacking = lacking(o, detections, ocr_detections) }
         end
     end
@@ -347,6 +343,13 @@ local function presence_validator(input)
             objects[#objects + 1] = row
         end
     end
+    local absent_rows, absent_reads, absent_yolo =
+        presence_absence.judge(absent, detections, ocr_detections, claimed, claimed_ocr)
+    for _, row in ipairs(absent_rows) do
+        objects[#objects + 1] = row
+        matched = matched + 1
+    end
+    expect_yolo = expect_yolo or absent_yolo
 
     -- EXTRA is YOLO-only: unused OCR has no product value as an extra
     -- (hosts filter OCR to expected needles; noise must not flood
@@ -376,6 +379,9 @@ local function presence_validator(input)
         for _, d in ipairs(unclaimed) do
             table.insert(extra_detections, presence_catalog.copy(d))
         end
+    end
+    for _, read in ipairs(absent_reads) do
+        table.insert(extra_detections, read)
     end
 
     local total = #objects

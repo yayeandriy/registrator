@@ -190,6 +190,8 @@ Content / presence check — **no spatial registration**. Used by the Constructo
 - Unclaimed YOLO boxes when at least one YOLO check ran
 - OCR strings that satisfied no expected `ocr_value` when at least one OCR check ran
 
+**Absent parts** (`presence_absence.lua`): an object whose `routines` hold `absence_validate` (a Presence count of 0) must not show. It is judged after every other part has claimed its detections, on what is left: with no box of any of its classes (with a `vision_model_id`) and no read of any of its texts it is one `matched` row (`presence: false`); otherwise it has no row, its boxes stay unclaimed and list as extras, and each read of its texts is an extra with `kind: "ocr"` and `absent: true` (kept by every live strip), so the view fails.
+
 **Catalog-anchored extras — toggleable module (`opts.anchor_extras`):**
 
 Off by default. When a host passes `catalog` (every project component, not
@@ -379,7 +381,7 @@ Settle which ProfileView to score.
 
 **Output:** `{ "view_id" }` / `{ "objects", "view_id", "awaiting_view" }` / `{ "keep" }` / `{ "map" }` / `{ "ids" }`.
 
-Views are told apart by their tips: each view's anchors (`is_anchor`), or every placement of a view with no anchor whose placements are all Presence (`routines` holds `presence_validate` and not `spatial_validate`). `settle`, `collect_anchors` and `unique_anchor_classes` read only tips, so objects must carry `routines`.
+Views are told apart by their tips: each view's anchors (`is_anchor`), or every placement of a view with no anchor whose placements are all Presence (`routines` holds `presence_validate` and not `spatial_validate`). A placement holding `absence_validate` is never a tip and does not stop the view's others being tips. `settle`, `collect_anchors` and `unique_anchor_classes` read only tips, so objects must carry `routines`.
 
 **`filter_detections`** — which detections the scoped view keeps, one call per batch.
 
@@ -405,7 +407,7 @@ A profile's placements, the project's components and the class catalog, turned i
 - `expected`: one object per placement, children nested, with the placement geometry plus `yolo_classes` (labels of the linked classes, once each; a part with no class and no text uses the class whose label matches its name, else the name; a text-only part gets none), `yolo_class_refs` (`class_id`, `label`, `vision_model_id`), `ocr_values` (trimmed text, without blanks and unfilled formulas starting `=` or holding `{`), `vision_model_id` (first linked class with one), `symmetry` (first linked component's, else `"inf"`), `thresholds` (the draft for its component, else the first linked component's; omitted when unset), `wrapper` (the first linked component's wrapper class `{ class_id, label, vision_model_id }` or text `{ text }`, only while it is one of the part's detections and the part has at least two; else omitted).
 - `catalog`: components of this profile or of none, that have a class label or a text: `id`, `name`, `yolo_classes`, `ocr_values` (every non-blank text).
 - `needles`: every `expected` OCR value once, in tree order.
-- `presence`: some placement asks for `presence_validate`. `spatial`: some placement asks for `spatial_validate`, or the profile has placements and asks for neither.
+- `presence`: some placement asks for `presence_validate` or `absence_validate` (a part the view must not hold, judged by Presence). `spatial`: some placement asks for `spatial_validate`, or the profile has placements and asks for neither.
 
 ## Session ops — `session_host.lua`
 
@@ -419,10 +421,10 @@ Every live-session decision a client used to make: the verdict it shows, OCR set
 
 | op | args | result |
 |----|------|--------|
-| `verdict.from_presence` | `presence` (Presence result), `lacks?` (live) | `{ verdict }` — a failed row of an object in `lacks` carries them |
+| `verdict.from_presence` | `presence` (Presence result), `lacks?` (live) | `{ verdict }` — a failed row of an object in `lacks` carries them; each of `extra_detections` is an `extra` row named by its `label` |
 | `verdict.from_spatial` | `spatial` (Validation result), `hold`, `lacks?` | `{ verdict, objects, hold }` — a matched row survives one soft fail |
 | `verdict.merge` | `presence?`, `spatial?`, `ocr_labels`, `needles`, `ocr` (`ocr.progress` args minus rows/needles) | `{ verdict, ocr }` — one row per object (also Presence-only: a part's class and text checks fold into one) by status rank, a part row winning a tie over its text row; OCR extras out, unsettled text misses `pending`. A failed row carries `lacks`: those its checks brought, else each missed check of a part whose checks name different detections (`why: "unseen"`) |
-| `verdict.lines` | `rows`, `objects: [{ id, routines }]` | `{ lines: [{ outcome: "pass"|"pending"|"fail", routine: "presence"|"spatial"|"both"|"extra" }] }` aligned with `rows` — matched passes, pending (or no status) waits, any other status fails; an extra row is `extra`, another row its object's routines (`both` for Presence and Spatial), `presence` when it runs neither or is unknown (`verdict_lines.lua`) |
+| `verdict.lines` | `rows`, `objects: [{ id, routines }]` | `{ lines: [{ outcome: "pass"|"pending"|"fail", routine: "presence"|"spatial"|"both"|"absence"|"extra" }] }` aligned with `rows` — matched passes, pending (or no status) waits, any other status fails; an extra row is `extra`, another row its object's routines (`absence` for `absence_validate`, `both` for Presence and Spatial), `presence` when it runs neither or is unknown (`verdict_lines.lua`) |
 | `ocr.progress` | `wants_ocr`, `engine_off`, `backend_ran`, `rows`, `needles`, `read_labels`, `box_ticks`, `empty_ticks` | `{ ready, tick_finished, has_match, reads_expected, read_hits, box_ticks, empty_ticks }` |
 | `ocr.drop_stale` | `frames`, `live_labels`, `needles`, `ocr_ticked` | `{ frames }` |
 | `ocr.text_reads` | `mode` (`frame` · `window` · `view`), `reads`, `frames`, `pool`, `needles` | `{ reads, pool }` — the reads Presence scores: `window` adds expected text read in the window's frames, `view` adds expected text kept in `pool` since the view began. The host keeps `pool` and empties it when the view changes |

@@ -29,6 +29,30 @@ function rules.class_key(s)
     return (trim(s):lower():gsub(" ", "_"))
 end
 
+function rules.classes_of(o)
+    if #(o.yolo_classes or {}) > 0 then
+        return o.yolo_classes
+    end
+    return o.yolo_class and { o.yolo_class } or {}
+end
+
+function rules.texts_of(o)
+    if #(o.ocr_values or {}) > 0 then
+        return o.ocr_values
+    end
+    return o.ocr_value and { o.ocr_value } or {}
+end
+
+-- A part the view must not hold (a Presence count of 0).
+function rules.absent(o)
+    for _, r in ipairs(o.routines or {}) do
+        if r == "absence_validate" then
+            return true
+        end
+    end
+    return false
+end
+
 function rules.flatten(nodes, out)
     out = out or {}
     for _, o in ipairs(nodes or {}) do

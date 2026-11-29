@@ -19,13 +19,16 @@
 --   catalog  = { component... }, -- this profile's components that can be seen:
 --                                 -- id, name, yolo_classes, ocr_values
 --   needles  = { "text"... },    -- OCR values the profile expects, tree order
---   presence = bool, spatial = bool  -- which routines live scoring runs
+--   presence = bool, spatial = bool  -- which routines live scoring runs;
+--                                     -- a part the view must not hold
+--                                     -- (`absence_validate`) runs Presence
 -- }
 --
 -- Hosts may hand `nil` as a null sentinel; every field is read by type.
 
 local DEFAULT_SYMMETRY = "inf"
 local PRESENCE = "presence_validate"
+local ABSENCE = "absence_validate"
 local SPATIAL = "spatial_validate"
 
 local function str(v)
@@ -315,7 +318,7 @@ local function run(input)
     local draft = type(input.draft) == "table" and input.draft or nil
     local objects = expected(input.objects, components, classes, draft)
     -- A profile that names no routine is still checked for placement.
-    local presence = uses(objects, PRESENCE)
+    local presence = uses(objects, PRESENCE) or uses(objects, ABSENCE)
     return {
         expected = objects,
         catalog = catalog(components, classes, input.profile_id),

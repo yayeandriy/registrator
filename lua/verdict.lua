@@ -149,6 +149,9 @@ function verdict.from_presence(input)
             lacks = lacks_for(input.lacks, o),
         }
     end
+    for _, d in ipairs(p.extra_detections or {}) do
+        rows[#rows + 1] = { label = d.label, status = "extra", confidence = d.confidence }
+    end
     return { verdict = scored(rows, p.matched or 0, p.total or 0, p.extra or 0) }
 end
 

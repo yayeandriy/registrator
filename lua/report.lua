@@ -312,26 +312,16 @@ function report.build(input)
     }
 end
 
-local function classes_of(o)
-    if #(o.yolo_classes or {}) > 0 then
-        return o.yolo_classes
-    end
-    return o.yolo_class and { o.yolo_class } or {}
-end
-
-local function texts_of(o)
-    if #(o.ocr_values or {}) > 0 then
-        return o.ocr_values
-    end
-    return o.ocr_value and { o.ocr_value } or {}
-end
-
 -- Presence / OCR expectations as missing, split into rows the way
--- `presence_validator.lua` splits them.
+-- `presence_validator.lua` splits them. A part the view must not hold has
+-- nothing to wait for.
 local function missing_presence(expected)
     local objects = {}
     for _, o in ipairs(rules.flatten(expected)) do
-        local classes, texts = classes_of(o), texts_of(o)
+        local classes, texts = rules.classes_of(o), rules.texts_of(o)
+        if rules.absent(o) then
+            classes, texts = {}, {}
+        end
         local yolo = #classes > 0 and (o.presence or not o.spatial)
         local base = { id = o.id, is_anchor = o.is_anchor == true, status = "missing" }
         if yolo then
@@ -344,7 +334,7 @@ local function missing_presence(expected)
             r.yolo_classes, r.ocr_values, r.presence, r.match_kind = {}, { t }, o.presence == true, "ocr"
             objects[#objects + 1] = r
         end
-        if o.presence and not yolo and #texts == 0 then
+        if o.presence and not yolo and #texts == 0 and not rules.absent(o) then
             local r = rules.copy(base)
             r.yolo_classes, r.ocr_values, r.presence = classes, texts, true
             objects[#objects + 1] = r

@@ -50,7 +50,8 @@
       "boxes",
       "catalog_instances",
       "presence_ocr",
-      "presence_catalog"
+      "presence_catalog",
+      "presence_absence"
     ],
     "inline": [
       "presence_validator"
@@ -89,6 +90,7 @@
       "catalog_instances",
       "presence_ocr",
       "presence_catalog",
+      "presence_absence",
       "presence_validator",
       "accumulator",
       "zone",
