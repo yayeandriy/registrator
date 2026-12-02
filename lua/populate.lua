@@ -2,7 +2,7 @@
 -- each found box is, which components are new, and where each box sits.
 --
 --   populate.place {
---     detections = { { label, confidence, x, y, width, height, rotation?, kind = "yolo"|"ocr" } },
+--     detections = { { label, confidence, x, y, width, height, rotation?, kind = "yolo"|"ocr", class_id? } },
 --     components = { { id, name, class_ids, text_values } },
 --     classes    = { { id, label } },     -- the view model's classes
 --     placed     = { { component_id, x, y, width, height } } | nil,  -- on the view already
@@ -141,8 +141,19 @@ local function in_areas(areas, d)
     return false
 end
 
-local function class_of(label, classes)
-    local wanted = key(label)
+-- A class box's class: the one its `class_id` names (the model's class
+-- mapping), else the one labelled like it.
+local function class_of(d, classes)
+    local id = trim(tostring(d.class_id or ""))
+    local wanted = key(d.label)
+    for _, c in ipairs(classes or {}) do
+        if id ~= "" and c.id == id then
+            return c
+        end
+    end
+    if id ~= "" then
+        return nil
+    end
     for _, c in ipairs(classes or {}) do
         if key(c.label) == wanted then
             return c
@@ -230,8 +241,8 @@ function populate.place(input)
             picked = nil
         end
     end
-    local function is_picked(label)
-        local class = class_of(label, input.classes)
+    local function is_picked(d)
+        local class = class_of(d, input.classes)
         return class ~= nil and contains(picked, class.id)
     end
     local reads = input.reads or "all"
@@ -246,7 +257,7 @@ function populate.place(input)
             skipped = skipped + 1
         elseif ocr then
             texts[#texts + 1] = d
-        elseif picked ~= nil and not is_picked(d.label) then
+        elseif picked ~= nil and not is_picked(d) then
             unpicked = unpicked + 1
         else
             found[#found + 1] = d
@@ -291,7 +302,7 @@ function populate.place(input)
         if d.kind == "ocr" then
             text = trim(d.label)
         else
-            class = class_of(d.label, input.classes)
+            class = class_of(d, input.classes)
             for _, t in ipairs(texts) do
                 if inside(d, t) then
                     text = trim(t.label)

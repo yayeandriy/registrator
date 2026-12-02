@@ -337,4 +337,21 @@ local joined = populate.place({
 t.eq(#joined.new_components, 1, "one component per class")
 t.eq(joined.counts[1].count, 2, "counting both boxes")
 
+-- A box's class_id (the model's class mapping) wins over its label.
+local twins = { { id = "c-a", label = "screw" }, { id = "c-b", label = "screw" } }
+local mapped = populate.place({
+    detections = { box("screw", 0, 0, 10, 10, { class_id = "c-b" }) },
+    components = { { id = "k1", name = "A", class_ids = { "c-a" }, text_values = {} },
+        { id = "k2", name = "B", class_ids = { "c-b" }, text_values = {} } },
+    classes = twins,
+    picked = { "c-b" },
+})
+t.eq(mapped.placements[1].component_id, "k2", "the box is the component of its mapped class")
+local unmapped = populate.place({
+    detections = { box("screw", 0, 0, 10, 10, { class_id = "c-gone" }) },
+    components = { { id = "k1", name = "A", class_ids = { "c-a" }, text_values = {} } },
+    classes = twins,
+})
+t.eq(unmapped.new_components[1].class_ids[1], nil, "an unknown class_id is no class, whatever its label")
+
 if not t.summary("populate") then os.exit(1) end
