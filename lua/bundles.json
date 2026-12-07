@@ -120,6 +120,7 @@
       "session_zones",
       "session_steps",
       "session_run",
+      "session_switch",
       "session_extras",
       "session_view",
       "report_rules",

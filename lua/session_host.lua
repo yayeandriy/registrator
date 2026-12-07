@@ -17,6 +17,8 @@
 
 session.reads, session.tick, session.finish = session_run.reads, session_run.tick, session_run.finish
 session.stop_run, session.rescan_run = session_run.stop_run, session_run.rescan_run
+session.reopen_run = session_run.reopen_run
+session.switch_wait = session_switch.wait
 
 local modules = {
     verdict = verdict,

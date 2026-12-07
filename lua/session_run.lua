@@ -7,6 +7,7 @@
 --   session.finish    { state, run, rules } -> { state, snapshot }  (operator Finish)
 --   session.stop_run  { state, run }        -> { state, snapshot }  (operator Stop)
 --   session.rescan_run { state, run }       -> { state, snapshot, forget? }
+--   session.reopen_run { state, run }       -> { state, snapshot }  (Rescan)
 --
 -- `reads` drops text that left the table, picks the reads Presence scores
 -- and returns `score = { frames, presence_detections, latched_view_id,
@@ -23,7 +24,8 @@
 -- rules = { window, miss_hold, view_dwell, next_view, anchor_timeout,
 --           finish, text_reads = "frame"|"window"|"view" }
 -- snapshot = { phase, verdict?, view_id?, views_done = { { view_id, result,
---              verdict?, took? } }, result?, took?, finishable, rescannable }
+--              verdict?, took? } }, result?, took?, finishable, rescannable,
+--              reopenable }
 -- phase = "reading"|"awaiting_view"|"next_view"|"searching_anchor"|
 --         "anchor_missing"|"scored"
 --
@@ -141,7 +143,7 @@ function run_ops.reads(input)
             frames = w.frames,
             presence_detections = reads,
             latched_view_id = s.latched_view,
-            completed_view_ids = ids(s.views_done, "view_id"),
+            completed_view_ids = s.reopened and {} or ids(s.views_done, "view_id"),
             completed_zone_ids = ids(s.zone_holds, "object_id"),
             spatial_hold = s.spatial_hold,
         },
@@ -219,9 +221,13 @@ function run_ops.finish(input)
 end
 
 -- The operator's Stop: the run ends now, passing only on a complete pass.
+-- A run opened again that has not seen a view yet ends on the kept views.
 function run_ops.stop_run(input)
     local s, run = input.state or fresh(), input.run or {}
-    if s.result == nil then
+    if s.result == nil and s.reopened then
+        s.result = session.overall({ view_results = ids(s.views_done, "result") }).result
+        s.reopened = nil
+    elseif s.result == nil then
         s.result = session.stop({ verdict = session_steps.copy(s.verdict) }).result
     end
     return answer(s, run)
@@ -246,6 +252,21 @@ function run_ops.rescan_run(input)
     session_steps.await_next_view(s)
     s.verdict = nil
     return answer(s, run, { forget = out.forget })
+end
+
+-- A finished run of several views opens again: every view keeps its result
+-- and the run waits for a view; the first one seen drops its result and is
+-- scanned over.
+function run_ops.reopen_run(input)
+    local s, run = input.state or fresh(), input.run or {}
+    if not session_steps.snapshot(s, run).reopenable then
+        return answer(s, run)
+    end
+    s.result = nil
+    s.reopened = true
+    session_steps.await_next_view(s)
+    s.verdict = nil
+    return answer(s, run)
 end
 
 return run_ops

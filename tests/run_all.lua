@@ -33,6 +33,8 @@ local suites = {
     "test_session_host.lua",
     "test_session_rescan.lua",
     "test_session_run.lua",
+    "test_session_reopen.lua",
+    "test_session_switch.lua",
     "test_row_latch.lua",
     "test_session_view.lua",
     "test_report.lua",

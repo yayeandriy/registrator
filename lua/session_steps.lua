@@ -41,8 +41,18 @@ function steps.restart(s)
     s.matched_rows = {}
 end
 
--- Fresh window, fresh latch, nothing shown for the new view yet.
+-- Fresh window, fresh latch, nothing shown for the new view yet. On a run
+-- opened again, the view drops the result it had.
 function steps.adopt(s, view_id)
+    if s.reopened then
+        local kept = {}
+        for _, done in ipairs(s.views_done) do
+            if done.view_id ~= view_id then
+                kept[#kept + 1] = done
+            end
+        end
+        s.views_done, s.reopened = kept, nil
+    end
     s.awaiting_next = false
     s.proposals = {}
     s.latched_view = view_id
@@ -293,6 +303,7 @@ function steps.snapshot(s, run)
         took = took,
         finishable = s.result == nil and s.phase == "scored" and steps.awaits(run, s.latched_view),
         rescannable = #(run.views or {}) > 1 and session.rescan(steps.rescan_input(s)).failed,
+        reopenable = s.result ~= nil and #(run.views or {}) > 1,
     }
 end
 
