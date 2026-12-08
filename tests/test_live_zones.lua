@@ -1,0 +1,98 @@
+-- Live inspect with an anchor's zone: one zone is enough, a zone of
+-- another view's tip is left out, and Presence counts only what lies in
+-- the zone's region as the tip places it in the frame.
+
+local script_dir = (arg[0]):match("(.*/)") or "./"
+local compose = dofile(script_dir .. "compose.lua")
+local root = script_dir .. "../"
+local live = compose.load("live")
+local t = dofile(script_dir .. "asserts.lua")
+local json = dofile(root .. "lua/json.lua")
+
+local function round(v)
+    return json.decode(json.encode(v))
+end
+
+local TIP = "bbbbbbbb-0000-4000-8000-000000000001"
+local INSIDE = "bbbbbbbb-0000-4000-8000-000000000002"
+local OUTSIDE = "bbbbbbbb-0000-4000-8000-000000000003"
+
+local function box(id, class, x, anchor)
+    return {
+        id = id,
+        yolo_classes = { class },
+        boundary = { x = x, y = 0, width = 8, height = 8 },
+        rotation = 0,
+        is_anchor = anchor,
+        routines = { "presence_validate", "spatial_validate" },
+        presence = true,
+        vision_model_id = "2353bf0c-1d76-4d4d-a6ee-aa7287d725c0",
+        children = {},
+        ocr_values = {},
+    }
+end
+
+local expected = {
+    box(TIP, "block", 0, true),
+    box(INSIDE, "pin", 12, false),
+    box(OUTSIDE, "pin", 60, false),
+}
+
+-- Board units are a hundredth of the frame; the tip sits at (0.1, 0.1).
+local function frame()
+    return {
+        t = 0,
+        detections = {
+            { label = "block", confidence = 0.9, x = 0.10, y = 0.10, width = 0.08, height = 0.08 },
+            { label = "pin", confidence = 0.9, x = 0.22, y = 0.10, width = 0.08, height = 0.08 },
+            { label = "pin", confidence = 0.9, x = 0.70, y = 0.10, width = 0.08, height = 0.08 },
+        },
+    }
+end
+
+local around_tip = {
+    object_id = TIP,
+    points = { { x = -2, y = -2 }, { x = 22, y = -2 }, { x = 22, y = 10 }, { x = -2, y = 10 } },
+}
+
+local function run(zones)
+    return round(live({
+        expected = expected,
+        frames = { frame(), frame(), frame() },
+        presence = true,
+        spatial = true,
+        frame_aspect = 1,
+        zones = zones,
+    }))
+end
+
+local function missing(result)
+    local count = 0
+    for _, row in ipairs(result.presence and result.presence.objects or {}) do
+        if row.status == "missing" then
+            count = count + 1
+        end
+    end
+    return count
+end
+
+local plain = run({})
+t.eq(#plain.visible_zones, 0, "no zone: nothing zoned")
+t.eq(missing(plain), 0, "no zone: both pins count for Presence")
+
+local zoned = run({ around_tip })
+t.eq(zoned.anchor, "found", "one zone: the tip is found")
+t.eq(#zoned.visible_zones, 1, "one zone is enough to zone the view")
+local seen = zoned.visible_zones[1]
+t.eq(seen.object_id, TIP, "the tip's zone is seen")
+t.ok(type(seen.region) == "table" and #seen.region == 4, "the zone's frame region comes back")
+t.close(seen.region[1].x, 0.08, 1e-6, "the region follows the tip into the frame")
+t.eq(missing(zoned), 1, "the pin outside the region does not count for Presence")
+
+local elsewhere = run({ { object_id = "bbbbbbbb-0000-4000-8000-0000000000ff", points = around_tip.points } })
+t.eq(#elsewhere.visible_zones, 0, "a zone of another view's tip is left out")
+t.eq(missing(elsewhere), 0, "and filters nothing")
+
+if not t.summary("live zones") then
+    os.exit(1)
+end

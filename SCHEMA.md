@@ -344,6 +344,8 @@ Board-space zone membership. Helpers also live on the module table (`zone.point_
 
 Frame slack is `0.02`. Exclusive assignment: each placement belongs to the smallest containing zone; a tip always belongs to its own zone.
 
+`zone.zones_on(zones, tree)` keeps the usable zones whose tip is one of the tree's placements. `zone.inside_regions(regions, detections)` keeps the detections whose centre lies in one of the frame polygons.
+
 ## `live.lua`
 
 iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles.json`: its libraries as locals, then `live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned.lua` / `live.lua` sharing one chunk. `register_with` calls `registration.lua` with `{ "op": "register_with", "transform", "detections" }` — not a second inverse map.
@@ -367,7 +369,9 @@ iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles
 }
 ```
 
-**Output:** `{ "presence", "spatial", "transform", "zone_transforms": [["<id>", { "tx", "ty", "a", "b", "c", "d", "px", "py" }]], "visible_zones": [{ "object_id", "member_ids" }], "anchor": "not_required"|"searching"|"found" }`. `searching` carries no rows.
+**Output:** `{ "presence", "spatial", "transform", "zone_transforms": [["<id>", { "tx", "ty", "a", "b", "c", "d", "px", "py" }]], "visible_zones": [{ "object_id", "member_ids", "region"? }], "anchor": "not_required"|"searching"|"found" }`. `searching` carries no rows.
+
+Zones count only when `spatial` is on and their tip is an expected placement; one is enough to score zone by zone. Each zone's tip places its polygon in the frame; Spatial scores only the detections inside it, and only while the whole polygon is in the frame. `region` is that polygon in frame coordinates, on the last frame, while it is whole. With zones, Presence counts only the detections inside a `region`.
 
 Other ops: `{ "op": "transform_agrees", "a", "b" }` → `{ "agrees" }`; `{ "op": "consensus_transform", "transforms" }` → `{ "transform" }`; `{ "op": "fill", "accumulated", "frames" }` → `{ "detections" }` (`registered_for_spatial_validation`).
 

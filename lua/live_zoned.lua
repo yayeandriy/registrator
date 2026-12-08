@@ -257,7 +257,7 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
                     local_zone[#local_zone + 1] = { x = (p.x or 0) - ox, y = (p.y or 0) - oy }
                 end
                 local registered_frames, frame_transforms, frame_full = {}, {}, {}
-                local latest_full = false
+                local latest_full, region = false, nil
                 local last_frame = math.max(#(frames or {}) - 1, 0)
                 for frame_i, frame in ipairs(frames or {}) do
                     local tip = assigned_tips[zone_i][frame_i]
@@ -296,7 +296,7 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
                             end
                             local full = #frame_poly >= 3 and zone.polygon_in_frame(frame_poly)
                             if frame_i == last_frame + 1 then
-                                latest_full = full
+                                latest_full, region = full, full and frame_poly or nil
                             end
                             if not full then
                                 frame_transforms[frame_i] = false
@@ -335,7 +335,7 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
                             zone_transforms[#zone_transforms + 1] = { id, abs }
                         end
                     end
-                    local seen_zone = { object_id = tostring(z.object_id), member_ids = score_list }
+                    local seen_zone = { object_id = tostring(z.object_id), member_ids = score_list, region = region }
                     if #val_tree == 0 then
                         visible_zones[#visible_zones + 1] = seen_zone
                     elseif transform then

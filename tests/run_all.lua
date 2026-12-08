@@ -23,6 +23,7 @@ local suites = {
     "test_presence_absence.lua",
     "test_zone.lua",
     "test_live.lua",
+    "test_live_zones.lua",
     "test_wrapper.lua",
     "test_inspect_view.lua",
     "test_prepare.lua",

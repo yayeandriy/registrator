@@ -199,6 +199,38 @@ local function usable_zones(zones)
     return out
 end
 
+-- The usable zones whose tip is one of `tree`'s placements: a zone of
+-- another view's tip has nothing to filter here.
+local function zones_on(zones, tree)
+    local ids = {}
+    for _, b in ipairs(flatten_abs(tree)) do
+        ids[tostring(b.id or "")] = true
+    end
+    local out = {}
+    for _, z in ipairs(usable_zones(zones)) do
+        if ids[tostring(z.object_id)] then
+            out[#out + 1] = z
+        end
+    end
+    return out
+end
+
+-- Detections whose centre lies in one of `regions` (frame polygons).
+local function inside_regions(regions, dets)
+    local out = {}
+    for _, d in ipairs(dets or {}) do
+        local x = (d.x or 0) + (d.width or 0) * 0.5
+        local y = (d.y or 0) + (d.height or 0) * 0.5
+        for _, region in ipairs(regions or {}) do
+            if point_in_zone(region, x, y) then
+                out[#out + 1] = d
+                break
+            end
+        end
+    end
+    return out
+end
+
 local function zone_member_ids(boxes, zones)
     local members = {}
     for i, z in ipairs(zones or {}) do
@@ -318,6 +350,8 @@ local zone = {
     box_inside_zone = box_inside_zone,
     flatten_abs = flatten_abs,
     usable_zones = usable_zones,
+    zones_on = zones_on,
+    inside_regions = inside_regions,
     zone_member_ids = zone_member_ids,
     zone_hits = zone_hits,
     with_sole_anchor = with_sole_anchor,

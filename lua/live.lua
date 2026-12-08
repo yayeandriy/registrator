@@ -1,9 +1,8 @@
 -- Live inspect orchestrator. Concatenated last; returns the callable.
 
 local function run_spatial_window(tree, expected, frames, opts)
-    local zoned = zone.usable_zones(opts.zones)
-    if #zoned >= 2 then
-        return run_zoned_spatial_window(tree, expected, frames, opts, zoned)
+    if #opts.zones > 0 then
+        return run_zoned_spatial_window(tree, expected, frames, opts, opts.zones)
     end
     local result, transform, seen = run_global_spatial_window(tree, expected, frames, opts, nil)
     return result, transform, {}, {}, seen
@@ -73,13 +72,28 @@ local function wrap_frames(expected, frames)
     return out
 end
 
-local function run_presence(expected, frames, opts, spatial_expected)
+-- The frame regions of the zones seen whole; with zones on the view, only
+-- what lies in them counts for Presence.
+local function regions_of(visible_zones)
+    local out = {}
+    for _, seen in ipairs(visible_zones or {}) do
+        if type(seen.region) == "table" and #seen.region >= 3 then
+            out[#out + 1] = seen.region
+        end
+    end
+    return out
+end
+
+local function run_presence(expected, frames, opts, spatial_expected, regions)
     local latest
     if opts.presence_overlay then
         latest = opts.presence_overlay
     else
         local last = frames[#frames]
         latest = detections_as_presence(last and last.detections)
+    end
+    if #opts.zones > 0 then
+        latest = zone.inside_regions(regions, latest)
     end
     if expected_has_ocr(expected) then
         latest = rewrite_dets(latest)
@@ -98,7 +112,7 @@ local function run_presence(expected, frames, opts, spatial_expected)
         strip_spatial_class_extras(raw, spatial_expected)
     end
     strip_unlinked_presence_extras(raw, expected, opts.catalog)
-    if #zone.usable_zones(opts.zones) >= 2 then
+    if #opts.zones > 0 then
         strip_settled_anchor_presence(raw, expected)
     end
     return raw
@@ -143,16 +157,13 @@ local function run_live_inspect(input)
     end
     expected = wrapper.expected(expected)
     local spatial_expected = spatial_only_tree(expected)
-    local presence = nil
-    if opts.presence then
-        presence = run_presence(expected, frames, opts, spatial_expected)
-    end
+    opts.zones = opts.spatial and zone.zones_on(opts.zones, spatial_expected) or {}
     local spatial, transform, zone_transforms, visible_zones = nil, nil, {}, {}
     local anchor = "not_required"
     if opts.spatial then
         if #spatial_expected == 0 then
             return {
-                presence = presence,
+                presence = opts.presence and run_presence(expected, frames, opts, spatial_expected, {}) or nil,
                 spatial = nil,
                 transform = nil,
                 zone_transforms = {},
@@ -162,7 +173,7 @@ local function run_live_inspect(input)
             }
         end
         local result, t, zt, vz, seen = run_spatial_window(spatial_expected, expected, frames, opts)
-        if #zone.usable_zones(opts.zones) >= 2 then
+        if #opts.zones > 0 then
             strip_settled_anchor_spatial(result)
         end
         spatial, transform = result, t
@@ -184,6 +195,10 @@ local function run_live_inspect(input)
             visible_zones = {},
             anchor = anchor,
         }
+    end
+    local presence = nil
+    if opts.presence then
+        presence = run_presence(expected, frames, opts, spatial_expected, regions_of(visible_zones))
     end
     return {
         presence = presence,
