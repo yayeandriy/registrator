@@ -1,10 +1,10 @@
 -- Live inspect: settle which ProfileView to score, then scope placements.
 --
 -- Identity is class_id, else (model, label), else trimmed lowercase label.
--- Needs `tables` (bundle `inspect_view`).
+-- Needs `tables` and `class_match` (bundle `inspect_view`).
 --
 -- Input: { op, objects, detections, latched, completed, kind, class_id,
---          vision_model_id, view_class_ids, view_models }
+--          vision_model_id, view_class_ids, view_models, catalog }
 -- ops: settle | scope | keep_detection | filter_detections |
 --      unique_anchor_classes | collect_anchors | view_model_ids | view_class_ids
 
@@ -340,8 +340,16 @@ local function walk_class_ids(objects, ids)
     end
 end
 
-local function catalog_key(label)
-    return (normalize_class(label):gsub("%s", "_"))
+-- A catalog class by `class_match` identity: class id, else model and label,
+-- so another model's class of the same name stays out; a bare label matches
+-- any model's.
+local function in_catalog(catalog, d)
+    for _, ref in ipairs(catalog or {}) do
+        if class_match.similar(d, ref) then
+            return true
+        end
+    end
+    return false
 end
 
 -- One verdict per detection, in order. A catalog class stays even when the
@@ -355,15 +363,9 @@ local function filter_detections(input)
         class_ids, model_ids = id_list(c), id_list(m)
     end
     local keep_fn = keeper(class_ids, model_ids)
-    local catalog = {}
-    for _, label in ipairs(input.catalog_keys or {}) do
-        catalog[catalog_key(label)] = true
-    end
-    catalog[""] = nil
     local keep = {}
     for i, d in ipairs(input.detections or {}) do
-        keep[i] = keep_fn(d.kind, d.class_id, d.vision_model_id)
-            or catalog[catalog_key(d.label)] == true
+        keep[i] = keep_fn(d.kind, d.class_id, d.vision_model_id) or in_catalog(input.catalog, d)
     end
     return { keep = keep }
 end

@@ -65,7 +65,7 @@
 --       { label, confidence, x, y, width, height, kind = "yolo"|"ocr"|... },
 --       ...
 --     },
---     catalog = { { id, name, yolo_classes, ocr_values }, ... },  -- optional
+--     catalog = { { id, name, yolo_classes, yolo_class_refs?, ocr_values }, ... },  -- optional
 --     opts = { anchor_extras = true },                            -- optional
 --   }
 -- Detection `x/y/width/height` are used for the OCR-in-YOLO spatial gate.

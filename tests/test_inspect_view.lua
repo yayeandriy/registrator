@@ -91,7 +91,7 @@ local filtered = round(inspect_view({
     op = "filter_detections",
     view_class_ids = { A },
     view_models = { B },
-    catalog_keys = { "Side Pin" },
+    catalog = { "Side Pin" },
     detections = {
         { kind = "yolo", label = "screw", class_id = A },
         { kind = "yolo", label = "screw", class_id = C },
@@ -103,6 +103,26 @@ local filtered = round(inspect_view({
 }))
 t.eq(json.encode(filtered.keep), json.encode({ true, false, true, false, true, true }),
     "batch keeps placed classes, view-model boxes, OCR and catalog extras")
+
+local M1 = "11111111-0000-4000-8000-000000000000"
+local M2 = "22222222-0000-4000-8000-000000000000"
+local BOLT = "b0000000-0000-4000-8000-000000000000"
+local OTHER_BOLT = "b1111111-0000-4000-8000-000000000000"
+local paired = round(inspect_view({
+    op = "filter_detections",
+    view_class_ids = { A },
+    view_models = { B },
+    catalog = { { class_id = BOLT, label = "Bolt", vision_model_id = M1 } },
+    detections = {
+        { kind = "yolo", label = "bolt", class_id = BOLT, vision_model_id = M1 },
+        { kind = "yolo", label = "bolt", class_id = OTHER_BOLT, vision_model_id = M2 },
+        { kind = "yolo", label = "Bolt", vision_model_id = M1 },
+        { kind = "yolo", label = "Bolt", vision_model_id = M2 },
+        { kind = "yolo", label = "Bolt" },
+    },
+}))
+t.eq(json.encode(paired.keep), json.encode({ true, false, true, false, true }),
+    "a catalog class is its class and model: another model's class of the same name stays out")
 
 local open = inspect_view({
     op = "filter_detections",

@@ -81,6 +81,12 @@ for _, c in ipairs(out.catalog) do
 end
 t.eq(table.concat(ids, ","), "k-duck,k-label,k-shared", "the catalog keeps this profile's and shared components")
 t.eq(#out.catalog[2].ocr_values, 3, "catalog text keeps every non-blank value")
+for _, c in ipairs(out.catalog) do
+    t.eq(#c.yolo_class_refs, #c.yolo_classes, "each catalog class comes with its ref: " .. c.id)
+    for _, r in ipairs(c.yolo_class_refs) do
+        t.ok(r.class_id ~= "" and r.vision_model_id ~= nil, "a catalog ref names its class and model")
+    end
+end
 
 t.eq(table.concat(out.needles, ","), "SN-1", "needles list each expected text once")
 

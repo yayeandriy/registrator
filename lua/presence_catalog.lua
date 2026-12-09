@@ -32,10 +32,20 @@ end
 local function class_signature(classes)
     local copy = {}
     for _, c in ipairs(classes) do
-        table.insert(copy, c)
+        table.insert(copy, class_match.key(c))
     end
     table.sort(copy)
     return table.concat(copy, "\0")
+end
+
+-- A component's classes with their models when it has them, so a box of
+-- another model's class of the same name is no instance of it.
+local function classes_of(comp)
+    local refs = comp.yolo_class_refs
+    if type(refs) == "table" and #refs > 0 then
+        return refs
+    end
+    return comp.yolo_classes or {}
 end
 
 -- A signature owned by a single catalog component is unambiguous by
@@ -84,7 +94,7 @@ function presence_catalog.extras(unclaimed, catalog, ocr_detections)
     local groups = {}
     local order = {}
     for _, comp in ipairs(catalog or {}) do
-        local classes = comp.yolo_classes or {}
+        local classes = classes_of(comp)
         if #classes > 0 then
             local key = class_signature(classes)
             if not groups[key] then

@@ -17,7 +17,8 @@
 --                               -- yolo_class_refs, ocr_values, vision_model_id,
 --                               -- symmetry, thresholds, wrapper; children nested
 --   catalog  = { component... }, -- this profile's components that can be seen:
---                                 -- id, name, yolo_classes, ocr_values
+--                                 -- id, name, yolo_classes, yolo_class_refs,
+--                                 -- ocr_values
 --   needles  = { "text"... },    -- OCR values the profile expects, tree order
 --   presence = bool, spatial = bool  -- which routines live scoring runs;
 --                                     -- a part the view must not hold
@@ -261,12 +262,13 @@ local function catalog(components, classes, profile_id)
     for _, comp in ipairs(components) do
         local owner = trim(comp.inspection_profile_id)
         if wanted == "" or owner == "" or owner == wanted then
-            local yolo = {}
+            local yolo, cls = {}, {}
             for _, class_id in ipairs(list(comp.class_ids)) do
                 local cl = by_id(classes, str(class_id))
                 local label = cl and trim(cl.label) or ""
                 if label ~= "" then
                     push_unique(yolo, label)
+                    cls[#cls + 1] = cl
                 end
             end
             local ocr = {}
@@ -281,6 +283,7 @@ local function catalog(components, classes, profile_id)
                     id = str(comp.id),
                     name = str(comp.name),
                     yolo_classes = yolo,
+                    yolo_class_refs = class_refs(cls),
                     ocr_values = ocr,
                 }
             end

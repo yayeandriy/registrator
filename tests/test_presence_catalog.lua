@@ -121,6 +121,41 @@ local unknown_extra = run({
 t.eq(#unknown_extra.extra_detections, 1, "unknown: passes through")
 t.is_nil(unknown_extra.extra_detections[1].matched_label, "unknown: not in any catalog signature")
 
+-- A catalog component with class refs is its classes on their models: the
+-- same-named class of another model is no instance of it.
+local M1 = "11111111-0000-4000-8000-000000000000"
+local M2 = "22222222-0000-4000-8000-000000000000"
+local OVAL = "0a000000-0000-4000-8000-000000000000"
+local refs_catalog = {
+    {
+        id = ANCHOR_SOLO_ID,
+        name = "Oval Mark",
+        yolo_classes = { "oval_mark" },
+        yolo_class_refs = { { class_id = OVAL, label = "oval_mark", vision_model_id = M1 } },
+        ocr_values = {},
+    },
+}
+local function oval(class_id, model)
+    return {
+        label = "oval_mark", confidence = 0.9, x = 0.1, y = 0.1, width = 0.1, height = 0.1,
+        kind = "yolo", class_id = class_id, vision_model_id = model,
+    }
+end
+local own_model = run({
+    expected = {},
+    detections = { oval(OVAL, M1) },
+    catalog = refs_catalog,
+    opts = { anchor_extras = true },
+})
+t.eq(own_model.extra_detections[1].matched_label, "Oval Mark", "refs: its own class and model is the component")
+local other_model = run({
+    expected = {},
+    detections = { oval("0b000000-0000-4000-8000-000000000000", M2) },
+    catalog = refs_catalog,
+    opts = { anchor_extras = true },
+})
+t.is_nil(other_model.extra_detections[1].matched_label, "refs: another model's class of the same name is not")
+
 if not t.summary("presence_catalog") then
     os.exit(1)
 end

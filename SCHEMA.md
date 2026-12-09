@@ -195,12 +195,15 @@ Content / presence check — **no spatial registration**. Used by the Constructo
 **Catalog-anchored extras — toggleable module (`opts.anchor_extras`):**
 
 Off by default. When a host passes `catalog` (every project component, not
-just the active profile — same `yolo_classes`/`ocr_values` shape as an
-expected object, plus `name`) and sets `opts.anchor_extras = true`,
+just the active profile — same `yolo_classes`/`yolo_class_refs`/`ocr_values`
+shape as an expected object, plus `name`) and sets `opts.anchor_extras = true`,
 unclaimed YOLO boxes are clustered into full-class-set instances per
 catalog signature by proximity, i.e. "anchor a class by the other
 detections around it in the same frame" — and named from the catalog via interior OCR:
 
+- A component's classes are its `yolo_class_refs` when it has them (class
+  and model, so another model's class of the same name is no instance of
+  it), else its `yolo_classes` labels.
 - A signature owned by exactly **one** catalog component is unambiguous —
   named without needing OCR at all.
 - A signature shared by several components (e.g. two stamps that only
@@ -363,7 +366,8 @@ iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles
   "accumulator_thresholds": { "iou": 0.2, "min_presence_ratio": 0.25 },
   "validation_thresholds": { "position": 8.0, "rotation": 30.0 },
   "presence_overlay": [ /* PresenceDetection */ ],
-  "catalog": [ { "id": "<uuid>", "name": "Screw", "yolo_classes": ["screw"] } ],
+  "catalog": [ { "id": "<uuid>", "name": "Screw", "yolo_classes": ["screw"],
+                 "yolo_class_refs": [ { "class_id": "<uuid>", "label": "screw", "vision_model_id": "<uuid>" } ] } ],
   "zones": [ { "object_id": "<uuid>", "points": [ { "x": 0, "y": 0 } ] } ],
   "completed_zone_ids": []
 }
@@ -389,9 +393,9 @@ Views are told apart by their tips: each view's anchors (`is_anchor`), or every 
 
 **`filter_detections`** — which detections the scoped view keeps, one call per batch.
 
-**Input:** `{ "op": "filter_detections", "objects"?, "view_class_ids"?, "view_models"?, "catalog_keys": ["<class label>"], "detections": [{ "kind", "label", "class_id"?, "vision_model_id"? }] }`. Without `view_class_ids` / `view_models` the refs come from `objects`.
+**Input:** `{ "op": "filter_detections", "objects"?, "view_class_ids"?, "view_models"?, "catalog": [{ "class_id"?, "label", "vision_model_id"? } | "<class label>"], "detections": [{ "kind", "label", "class_id"?, "vision_model_id"? }] }`. Without `view_class_ids` / `view_models` the refs come from `objects`.
 
-**Output:** `{ "keep": [bool] }`, one flag per detection in order. Kept: everything when the view has no class or model refs; OCR; a stamped class on the view; an unstamped box from a view model; any label whose class key (trimmed, lowercase, whitespace → `_`) is in `catalog_keys`, so an unplaced profile component can fail as an extra.
+**Output:** `{ "keep": [bool] }`, one flag per detection in order. Kept: everything when the view has no class or model refs; OCR; a stamped class on the view; an unstamped box from a view model; a box of a `catalog` class, so an unplaced profile component can fail as an extra. A catalog class is matched by `class_match.similar`: its class id, else its model and label, so another model's class of the same name stays out; a bare label matches any model's box with that label (case and space-vs-`_` aside).
 
 ## `prepare.lua`
 
@@ -409,7 +413,7 @@ A profile's placements, the project's components and the class catalog, turned i
 
 **Output:**
 - `expected`: one object per placement, children nested, with the placement geometry plus `yolo_classes` (labels of the linked classes, once each; a part with no class and no text uses the class whose label matches its name, else the name; a text-only part gets none), `yolo_class_refs` (`class_id`, `label`, `vision_model_id`), `ocr_values` (trimmed text, without blanks and unfilled formulas starting `=` or holding `{`), `vision_model_id` (first linked class with one), `symmetry` (first linked component's, else `"inf"`), `thresholds` (the draft for its component, else the first linked component's; omitted when unset), `wrapper` (the first linked component's wrapper class `{ class_id, label, vision_model_id }` or text `{ text }`, only while it is one of the part's detections and the part has at least two; else omitted).
-- `catalog`: components of this profile or of none, that have a class label or a text: `id`, `name`, `yolo_classes`, `ocr_values` (every non-blank text).
+- `catalog`: components of this profile or of none, that have a class label or a text: `id`, `name`, `yolo_classes`, `yolo_class_refs` (`{ class_id, label, vision_model_id }` per class), `ocr_values` (every non-blank text).
 - `needles`: every `expected` OCR value once, in tree order.
 - `presence`: some placement asks for `presence_validate` or `absence_validate` (a part the view must not hold, judged by Presence). `spatial`: some placement asks for `spatial_validate`, or the profile has placements and asks for neither.
 

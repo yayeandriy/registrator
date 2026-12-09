@@ -139,6 +139,7 @@
   },
   "inspect_view": {
     "wrap": [
+      "class_match",
       "tables"
     ],
     "inline": [

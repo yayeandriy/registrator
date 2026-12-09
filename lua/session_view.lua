@@ -154,7 +154,7 @@ function view.frame(input)
     local out = inspect_view({
         op = "filter_detections",
         objects = scoped,
-        catalog_keys = catalog,
+        catalog = catalog,
         detections = stamped,
     })
     return { class_ids = class_ids, keep = out.keep }
