@@ -194,6 +194,7 @@ local function run_live_inspect(input)
             zone_transforms = {},
             visible_zones = {},
             anchor = anchor,
+            lacks = lacks,
         }
     end
     local presence = nil

@@ -148,6 +148,20 @@ t.eq(status_of(both, ID) .. "," .. status_of(both, X04_ID), "matched,matched", "
 t.eq(wrapper.detections({ part(CLASS) }, { yolo(0.5), ocr("P06", 0.55) })[1].label, "test_1_lower",
     "a held box keeps its label")
 
+local PIN = { class_id = "c-pin", label = "pin", vision_model_id = MODEL }
+local complex = part(CLASS)
+complex.ocr_values, complex.parts = {}, { PIN }
+local pin = yolo(0.15)
+pin.label, pin.class_id, pin.width, pin.height = "pin", "c-pin", 0.05, 0.05
+local kept = wrapper.detections({ complex }, { yolo(0.1), pin, yolo(0.5) })
+local classes = {}
+for _, d in ipairs(kept) do
+    classes[#classes + 1] = d.class_id
+end
+t.eq(table.concat(classes, ","), wrapper.part_class(ID) .. ",c-pin,c-lower",
+    "a complex box holding its part is its own, the part stays, the other box is left for others")
+t.eq(wrapper.lacks({ complex }, { yolo(0.5), pin })[ID][1].why, "outside", "a part seen outside the box is told")
+
 if not t.summary("wrapper") then
     os.exit(1)
 end

@@ -130,11 +130,29 @@ local function zone_candidates(tip, detections, tip_labels, keep_fn)
     return out
 end
 
-local function take_tip_detection(detections, labels, claimed)
+local function tagged(class_id)
+    local tag = wrapper.part_class("")
+    return tostring(class_id or ""):sub(1, #tag) == tag
+end
+
+-- The class a wrapped tip's box is tagged with (`wrapper.lua`), if any.
+local function tip_tag(tip_tree)
+    for _, ref in ipairs(tip_tree[1] and tip_tree[1].yolo_class_refs or {}) do
+        if tagged(ref.class_id) then
+            return tostring(ref.class_id)
+        end
+    end
+    return nil
+end
+
+-- A wrapped tip takes only the box tagged for it, which a complex tip's box
+-- gets only while it holds every part; a plain tip, an untagged box.
+local function take_tip_detection(detections, labels, claimed, tag)
     for index, det in ipairs(detections or {}) do
         if not claimed[index] then
             local key = tostring(det.label or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-            if labels[key] then
+            local own = tag and tostring(det.class_id or "") == tag or (tag == nil and not tagged(det.class_id))
+            if labels[key] and own then
                 claimed[index] = true
                 return det
             end
@@ -222,7 +240,7 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
             for k in pairs(labels) do
                 all_tip_labels[k] = true
             end
-            assigned_tips[zone_i][frame_i] = take_tip_detection(frame.detections, labels, claimed)
+            assigned_tips[zone_i][frame_i] = take_tip_detection(frame.detections, labels, claimed, tip_tag(tip_tree))
         end
     end
     local aspect = frame_aspect_of(opts)

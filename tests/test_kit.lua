@@ -127,6 +127,39 @@ t.is_nil(wrapped({ wrapper_class_id = "c-bolt" }), "a class the part lost is not
 t.is_nil(wrapped({ wrapper_text = "P06", class_ids = {} }), "a single detection has nothing to wrap")
 t.is_nil(wrapped({}), "no wrapper is set by default")
 
+local group = { id = "k-group", class_ids = {}, text_values = {},
+                part_ids = { "k-square", "k-label", "k-bolt", "k-gone" }, wrapper_part_id = "k-square" }
+local grouped = kit({
+    objects = {
+        placement("sq", { component_ids = { "k-square" } }),
+        placement("bolt", { component_ids = { "k-bolt" } }),
+    },
+    components = {
+        group,
+        { id = "k-square", class_ids = { "c-duck" }, text_values = {} },
+        { id = "k-label", class_ids = {}, text_values = { " C144 ", "=lot" } },
+        { id = "k-bolt", class_ids = { "c-bolt" }, text_values = {} },
+    },
+    classes = classes,
+}).expected
+local complex = grouped[1]
+t.eq(complex.wrapper.label, "duck", "a group's wrapper is held by its class box")
+t.eq(#complex.parts, 2, "its box holds each other part's classes and texts")
+t.eq(complex.parts[1].text, "C144", "a part's text, read as live reads it")
+t.eq(complex.parts[2].class_id, "c-bolt", "a part's class, by its ref")
+t.eq(#grouped[2].parts, 0, "a part other than the wrapper holds nothing")
+t.is_nil(grouped[2].wrapper, "a plain part has no wrapper")
+local classless = kit({
+    objects = { placement("t", { component_ids = { "k-text" } }) },
+    components = {
+        { id = "g", part_ids = { "k-text", "k-bolt" }, wrapper_part_id = "k-text" },
+        { id = "k-text", class_ids = {}, text_values = { "X" } },
+        { id = "k-bolt", class_ids = { "c-bolt" }, text_values = {} },
+    },
+    classes = classes,
+}).expected[1]
+t.eq(#classless.parts, 0, "a wrapper with no class box holds no parts")
+
 local ok = pcall(kit, { op = "other" })
 t.ok(not ok, "an unknown op raises")
 

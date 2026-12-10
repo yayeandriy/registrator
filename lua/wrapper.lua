@@ -6,11 +6,15 @@
 --
 -- An expected object may carry
 --   wrapper = { class_id, label, vision_model_id } | { text = "..." }
--- (from `kit.lua`). It applies when the part has another detection besides.
+--   parts   = { { class_id, label, vision_model_id } | { text = "..." }... }
+-- (from `kit.lua`). It applies when the part has another detection besides,
+-- or parts: a complex component's box must also hold a detection of each
+-- part, and leaves those boxes to the parts, scored on their own.
 --
 -- wrapper.detections(expected, dets) -> dets
 --   Drops every wrapper box that misses one of its part's other detections,
---   and the YOLO boxes a held wrapper contains for its part. A held class
+--   and the YOLO boxes a held wrapper contains for its part. A box that
+--   misses only parts of a complex part stays, for others of its class. A held class
 --   box is tagged `class_id = wrapper.part_class(id)` for the part it holds
 --   (one copy per part), so parts that share a wrapper class never take
 --   each other's box.
@@ -91,8 +95,17 @@ local function inners(o)
     return out
 end
 
+-- What a complex part's box must hold of its parts.
+local function part_needs(o)
+    local out = {}
+    for _, p in ipairs(type(o.parts) == "table" and o.parts or {}) do
+        out[#out + 1] = p.text and { text = p.text } or { class = p }
+    end
+    return out
+end
+
 local function wrapped(o)
-    return type(o.wrapper) == "table" and #inners(o) > 0
+    return type(o.wrapper) == "table" and (#inners(o) > 0 or #part_needs(o) > 0)
 end
 
 local function wrapped_objects(objects, out)
@@ -105,9 +118,10 @@ local function wrapped_objects(objects, out)
     return out
 end
 
--- Indices of the inner boxes the wrapper at `wi` holds, or nil when one is missing.
-local function held(dets, wi, needs)
-    local taken = {}
+-- Indices of the inner boxes the wrapper at `wi` holds, besides those in
+-- `taken`, or nil when one is missing.
+local function held(dets, wi, needs, taken)
+    taken = taken or {}
     for _, need in ipairs(needs) do
         local found
         for i, d in ipairs(dets) do
@@ -122,6 +136,20 @@ local function held(dets, wi, needs)
         taken[found] = true
     end
     return taken
+end
+
+-- Inner boxes the wrapper at `wi` holds and consumes, when it holds the
+-- parts too, in other boxes.
+local function holding(dets, wi, o)
+    local taken = held(dets, wi, inners(o))
+    if taken == nil then
+        return nil
+    end
+    local own = {}
+    for j in pairs(taken) do
+        own[j] = true
+    end
+    return held(dets, wi, part_needs(o), taken) and own
 end
 
 local function part_class(id)
@@ -144,10 +172,9 @@ local function detections(expected, dets)
     end
     local keep, drop, holds = {}, {}, {}
     for _, o in ipairs(objects) do
-        local needs = inners(o)
         for i, d in ipairs(dets) do
             if hits(d, o.wrapper.text and { text = o.wrapper.text } or { class = o.wrapper }) then
-                local taken = held(dets, i, needs)
+                local taken = holding(dets, i, o)
                 if taken then
                     keep[i] = true
                     if not o.wrapper.text then
@@ -157,7 +184,7 @@ local function detections(expected, dets)
                     for j in pairs(taken) do
                         drop[j] = drop[j] or not is_ocr(dets[j])
                     end
-                else
+                elseif #inners(o) > 0 then
                     drop[i] = true
                 end
             end
@@ -209,6 +236,9 @@ local function lacks(expected, dets)
     for _, o in ipairs(wrapped_objects(expected, {})) do
         local own = o.wrapper.text and { text = o.wrapper.text } or { class = o.wrapper }
         local needs, best = inners(o), nil
+        for _, need in ipairs(part_needs(o)) do
+            needs[#needs + 1] = need
+        end
         for i, d in ipairs(dets or {}) do
             if hits(d, own) then
                 local missed = missed_by(dets, i, needs)
