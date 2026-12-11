@@ -268,11 +268,15 @@ end
 
 local function union(presence, spatial)
     local no_expectations = presence.no_expectations and spatial.no_expectations
-    local extra = (presence.extra or 0) + (spatial.extra or 0)
     local by_key, order, extras, unnamed, reported = {}, {}, {}, 0, {}
-    local function take(row)
+    local function take(row, spatial_row)
         if row.status == "extra" then
-            extras[#extras + 1] = row
+            local copy = {}
+            for k, v in pairs(row) do
+                copy[k] = v
+            end
+            copy._spatial = spatial_row and true or false
+            extras[#extras + 1] = copy
             return
         end
         local key = row.object_id
@@ -288,12 +292,11 @@ local function union(presence, spatial)
             order[#order + 1] = key
             by_key[key] = row
         elseif rank > known or (rank == known and not (is_ocr_kind(row.match_kind) and not is_ocr_kind(existing.match_kind))) then
-            -- On a tie the part's row stays, so a held text miss never hides a part miss.
             by_key[key] = row
         end
     end
-    for _, r in ipairs(presence.rows or {}) do take(r) end
-    for _, r in ipairs(spatial.rows or {}) do take(r) end
+    for _, r in ipairs(presence.rows or {}) do take(r, false) end
+    for _, r in ipairs(spatial.rows or {}) do take(r, true) end
     local rows, matched = {}, 0
     for _, k in ipairs(order) do
         rows[#rows + 1] = with_lacks(by_key[k], reported[k])
@@ -302,7 +305,8 @@ local function union(presence, spatial)
         end
     end
     local total = #rows
-    for _, r in ipairs(extras) do rows[#rows + 1] = r end
+    local merged, extra = verdict_lines.merge_extras(extras)
+    for _, r in ipairs(merged) do rows[#rows + 1] = r end
     local incorrect, missing = counts(rows)
     local complete = not no_expectations and matched == total and extra == 0 and incorrect == 0
     return {
@@ -317,6 +321,7 @@ local function union(presence, spatial)
         rows = rows,
     }
 end
+
 
 -- OCR boxes are read text, never a surplus part.
 local function strip_ocr_extras(v, ocr_labels)

@@ -282,6 +282,7 @@ local function expected(objects)
     return out
 end
 
+
 return {
     INSIDE = INSIDE,
     part_class = part_class,
@@ -289,3 +290,4 @@ return {
     expected = expected,
     lacks = lacks,
 }
+

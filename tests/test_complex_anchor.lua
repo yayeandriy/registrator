@@ -146,6 +146,14 @@ local unread = run(board({ { text = "C144" }, PIN }), { ZONES[1] })
 t.eq(#unread.visible_zones, 0, "a tip whose box misses a part binds nothing")
 t.eq(unread.lacks and unread.lacks.a and unread.lacks.a[1].label, "pin", "and says which part it misses")
 
+-- A settled zoned tip drops its own row; its members still let it score.
+local gated = board({ { text = "C144" } }, { { text = "C145" } })
+gated[1].member_ids = { "a-text", "a-pin" }
+gated[4].member_ids = { "b-text", "b-pin" }
+local scored = run(gated)
+t.eq(scored.anchor, "found", "a complex tip holding its parts is the anchor")
+t.eq(status(scored, "a-pin"), "matched", "and the view is scored")
+
 if not t.summary("complex_anchor") then
     os.exit(1)
 end

@@ -2,13 +2,16 @@
 -- Spatial surplus part would blink out on every accumulator dropout, so
 -- the host carries this list between ticks and hands it back.
 --
---   extras.sticky { latched = { { detection, misses } }, current = { <registered detection> } }
+--   extras.sticky { latched, current, seen? }
 --     -> { latched, detections }
 --
 -- Boxes are in board units. N surplus parts of one class stay N rows:
 -- each prior is IoU-matched to one current box. A prior with no match
--- survives a few misses, unless this tick already lists extras of its
--- class (assignment can rotate which leftover box is the extra).
+-- survives a few misses only while its class is absent from `seen` (every
+-- detection of that label this tick, claimed or not). When the class is
+-- still on camera but claimed by a placement, ghosts drop immediately.
+-- `seen` defaults to `current`. A current extra of the class still drops
+-- unmatched priors (assignment can rotate which leftover box is the extra).
 
 -- Needs `boxes`.
 
@@ -50,9 +53,14 @@ end
 
 function extras.sticky(input)
     local curr = cluster(input.current or {})
-    local per_label = {}
+    local per_label, seen = {}, {}
     for _, c in ipairs(curr) do
         per_label[c.label] = (per_label[c.label] or 0) + 1
+    end
+    for _, d in ipairs(input.seen or input.current or {}) do
+        if d.label then
+            seen[d.label] = true
+        end
     end
     local used, latched = {}, {}
     for _, prior in ipairs(input.latched or {}) do
@@ -70,7 +78,8 @@ function extras.sticky(input)
         if best ~= nil then
             used[best] = true
             latched[#latched + 1] = { detection = curr[best], misses = 0 }
-        elseif (per_label[d.label] or 0) == 0 and misses + 1 <= MAX_MISSES then
+        elseif (per_label[d.label] or 0) == 0 and not seen[d.label]
+            and misses + 1 <= MAX_MISSES then
             latched[#latched + 1] = { detection = d, misses = misses + 1 }
         end
     end

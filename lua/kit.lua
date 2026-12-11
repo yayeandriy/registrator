@@ -211,17 +211,18 @@ local function class_need(cl)
     return { class_id = str(cl.id), label = str(cl.label), vision_model_id = str(cl.vision_model_id) }
 end
 
--- What the wrapper of a complex component must hold: the classes and texts
--- of the group's other parts. The group is the catalog component whose
--- `wrapper_part_id` is the placement's component.
-local function parts_of(comps, components, classes)
-    local out, comp = {}, comps[1]
-    local group
+-- Catalog group whose wrapper_part_id is this placement's component.
+local function group_of(comp, components)
     for _, c in ipairs(components) do
         if comp and str(c.wrapper_part_id) == str(comp.id) and contains(list(c.part_ids), comp.id) then
-            group = c
+            return c
         end
     end
+end
+
+-- Classes and texts the wrapper box must hold of the group's other parts.
+local function parts_of(group, comp, components, classes)
+    local out = {}
     for _, part_id in ipairs(list(group and group.part_ids)) do
         local part = str(part_id) ~= str(comp.id) and by_id(components, str(part_id))
         if part then
@@ -230,6 +231,25 @@ local function parts_of(comps, components, classes)
             end
             for _, text in ipairs(ocr_values({ part })) do
                 out[#out + 1] = { text = text }
+            end
+        end
+    end
+    return out
+end
+
+-- Other placements of this view that are parts of the same group.
+local function member_ids_of(o, objects, group, comp)
+    if group == nil or comp == nil then
+        return {}
+    end
+    local out, parts = {}, list(group.part_ids)
+    for _, other in ipairs(list(objects)) do
+        if str(other.profile_view_id) == str(o.profile_view_id) and str(other.id) ~= str(o.id) then
+            for _, cid in ipairs(list(other.component_ids)) do
+                if contains(parts, cid) and str(cid) ~= str(comp.id) then
+                    out[#out + 1] = str(other.id)
+                    break
+                end
             end
         end
     end
@@ -268,7 +288,8 @@ local function expected(objects, components, classes, draft)
         local comps = linked(o, components)
         local cls = linked_classes(comps, classes)
         local texts = ocr_values(comps)
-        local parts = #cls > 0 and parts_of(comps, components, classes) or {}
+        local group = #cls > 0 and group_of(comps[1], components) or nil
+        local parts = group and parts_of(group, comps[1], components, classes) or {}
         out[#out + 1] = {
             id = str(o.id),
             profile_view_id = str(o.profile_view_id),
@@ -289,6 +310,7 @@ local function expected(objects, components, classes, draft)
             vision_model_id = vision_model(cls),
             wrapper = wrapper_of(comps, cls, texts, parts),
             parts = parts,
+            member_ids = member_ids_of(o, objects, group, comps[1]),
             children = expected(o.children, components, classes, draft),
         }
     end

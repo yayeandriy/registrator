@@ -149,6 +149,8 @@ t.eq(complex.parts[1].text, "C144", "a part's text, read as live reads it")
 t.eq(complex.parts[2].class_id, "c-bolt", "a part's class, by its ref")
 t.eq(#grouped[2].parts, 0, "a part other than the wrapper holds nothing")
 t.is_nil(grouped[2].wrapper, "a plain part has no wrapper")
+t.eq(complex.member_ids[1], "bolt", "the wrapper names its part placements")
+t.eq(#grouped[2].member_ids, 0, "a plain part lists no members")
 local classless = kit({
     objects = { placement("t", { component_ids = { "k-text" } }) },
     components = {

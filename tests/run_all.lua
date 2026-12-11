@@ -25,6 +25,7 @@ local suites = {
     "test_live.lua",
     "test_live_zones.lua",
     "test_complex_anchor.lua",
+    "test_complex.lua",
     "test_wrapper.lua",
     "test_inspect_view.lua",
     "test_prepare.lua",

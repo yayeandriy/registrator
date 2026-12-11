@@ -48,6 +48,23 @@ end)()
 t.eq(strict_result.accepted, 0, "strict threshold: nothing survives a 0.9 min_presence_ratio")
 t.eq(strict_result.dropped, 2, "strict threshold: both clusters dropped")
 
+-- A wrapper-tagged copy of a box keeps its class and stays apart from an
+-- untagged box of the same label and place.
+local function box(class_id)
+    return { label = "square", class_id = class_id, vision_model_id = "m", confidence = 0.9,
+             x = 0.4, y = 0.4, width = 0.2, height = 0.2 }
+end
+local tagged = json.decode(json.encode(accumulator({
+    frames = { { detections = { box("wrapper:a"), box("sq") } }, { detections = { box("wrapper:a"), box("sq") } } },
+})))
+t.eq(#tagged.detections, 2, "class: a tagged and an untagged box stay two")
+local classes = {}
+for _, d in ipairs(tagged.detections) do
+    classes[d.class_id] = d.vision_model_id
+end
+t.eq(classes["wrapper:a"], "m", "class: the tagged box keeps its class and model")
+t.eq(classes["sq"], "m", "class: the untagged one keeps its own")
+
 if not t.summary("accumulator") then
     os.exit(1)
 end

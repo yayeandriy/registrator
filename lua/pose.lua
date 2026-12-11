@@ -117,6 +117,29 @@ local function registered_long_axis_heading(rot, w, h)
     return 90.0 + tilt
 end
 
+-- A heading read off a box that is not near-square (`registered_long_axis_heading`)
+-- is its long axis, folded into (-90, 90]: it cannot tell a turn from a half
+-- turn, so its delta is taken within 180° at most.
+local function axial(d)
+    if type(d) ~= "table" or type(d.rotation) ~= "number" then
+        return false
+    end
+    local w, h = tonumber(d.width) or 0.0, tonumber(d.height) or 0.0
+    local aspect = w / math.max(h, 1e-6)
+    return aspect >= 1.2 or aspect <= (1.0 / 1.2)
+end
+
+local function folded(symmetry, ...)
+    local sym = tostring(symmetry or "inf")
+    local period = sym == "inf" and 360.0 or (tonumber(sym) or 360.0)
+    for _, d in ipairs({ ... }) do
+        if axial(d) and period > 180.0 then
+            return "180"
+        end
+    end
+    return symmetry
+end
+
 local function heading_of_expected(o)
     return long_axis_heading(o.rotation or 0.0, o.width, o.height)
 end
@@ -144,7 +167,8 @@ local function in_lock_frame(o, detected, lock_exp, lock_det)
     local delta_rotation = nil
     local h_d = heading_of_detected(detected)
     if h_d ~= nil then
-        delta_rotation = pose.angle_diff(h_d - h_lock_d, heading_of_expected(o) - h_lock_e, o.symmetry)
+        local symmetry = folded(o.symmetry, detected, lock_det)
+        delta_rotation = pose.angle_diff(h_d - h_lock_d, heading_of_expected(o) - h_lock_e, symmetry)
     end
     return delta_position, delta_rotation
 end
@@ -156,7 +180,7 @@ local function absolute(o, detected)
     local delta_rotation = nil
     local h_d = heading_of_detected(detected)
     if h_d ~= nil then
-        delta_rotation = pose.angle_diff(h_d, heading_of_expected(o), o.symmetry)
+        delta_rotation = pose.angle_diff(h_d, heading_of_expected(o), folded(o.symmetry, detected))
     end
     return delta_position, delta_rotation
 end

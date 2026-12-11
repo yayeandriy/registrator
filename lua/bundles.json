@@ -94,7 +94,8 @@
       "presence_validator",
       "accumulator",
       "zone",
-      "wrapper"
+      "wrapper",
+      "complex"
     ],
     "inline": [
       "live_strip",

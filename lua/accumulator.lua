@@ -30,7 +30,7 @@
 --
 -- Input (a single Lua table, passed as this chunk's first argument):
 --   {
---     frames = { { detections = { { label, confidence, x, y, width, height, rotation, corners }, ... } }, ... },
+--     frames = { { detections = { { label, class_id, confidence, x, y, width, height, rotation, corners }, ... } }, ... },
 --     thresholds = { iou = 0.0..1.0, min_presence_ratio = 0.0..1.0 } | nil,
 --   }
 -- A `detections` entry mirrors both `registration.lua`'s own raw
@@ -43,7 +43,8 @@
 -- Output:
 --   {
 --     detections = {
---       { label, confidence, x, y, width, height, rotation, corners, presence, presence_ratio },
+--       { label, class_id, vision_model_id, confidence, x, y, width, height, rotation, corners,
+--         presence, presence_ratio },
 --       ...
 --     },
 --     accepted = <n>,
@@ -137,6 +138,8 @@ local function new_cluster(d)
     local c = {
         label = d.label,
         kind = d.kind,
+        class_id = d.class_id,
+        vision_model_id = d.vision_model_id,
         box = { x = d.x, y = d.y, width = d.width, height = d.height },
         box_weight = w,
         confidence_sum = d.confidence,
@@ -208,6 +211,12 @@ local function add_sample(c, d)
     end
 end
 
+-- A box's class identity (a wrapper-tagged copy is its own) never merges
+-- with another's.
+local function same_class(c, d)
+    return tostring(c.class_id or "") == tostring(d.class_id or "")
+end
+
 -- Greedy best-IoU-first assignment of this frame's detections onto the
 -- clusters accumulated so far — global (sorted once across every same-
 -- label (detection, cluster) pair in this frame), not per-detection-in-
@@ -222,7 +231,7 @@ local function match_frame(clusters, detections, iou_threshold)
     local candidates = {}
     for di, d in ipairs(detections) do
         for ci, c in ipairs(clusters) do
-            if c.label == d.label and (c.kind or "yolo") == (d.kind or "yolo") then
+            if c.label == d.label and (c.kind or "yolo") == (d.kind or "yolo") and same_class(c, d) then
                 local iou = box_iou(c.box, d)
                 if iou >= iou_threshold then
                     table.insert(candidates, { di = di, ci = ci, iou = iou })
@@ -260,6 +269,8 @@ local function finalize_cluster(c, total_frames)
     local out = {
         label = c.label,
         kind = c.kind,
+        class_id = c.class_id,
+        vision_model_id = c.vision_model_id,
         confidence = c.confidence_sum / c.n,
         x = c.box.x,
         y = c.box.y,

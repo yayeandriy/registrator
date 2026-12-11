@@ -206,7 +206,39 @@ local function cluster_frame(list)
     return kept
 end
 
-local function merge_extras(prior, current)
+-- Labels claimed this tick as a pose / type miss: former extras that a
+-- placement absorbed. Correct matches do not count — extras of that class
+-- may still be blinking out of the accumulator.
+local CLAIMED = {
+    mispositioned = true,
+    misrotated = true,
+    mispositioned_misrotated = true,
+    mismatched = true,
+}
+
+local function seen_labels(result)
+    local seen = {}
+    for _, o in ipairs((result or {}).objects or {}) do
+        if CLAIMED[o.status] then
+            if o.matched_label then
+                seen[o.matched_label] = true
+            end
+            for _, c in ipairs(o.yolo_classes or {}) do
+                if c then
+                    seen[c] = true
+                end
+            end
+        end
+    end
+    for _, d in ipairs((result or {}).extra_detections or {}) do
+        if d.label then
+            seen[d.label] = true
+        end
+    end
+    return seen
+end
+
+local function merge_extras(prior, current, seen)
     local prior_list = {}
     for _, d in ipairs(prior or {}) do
         if d and not is_ocr_kind(d.kind) then
@@ -219,6 +251,7 @@ local function merge_extras(prior, current)
         local g = extra_group(c)
         curr_by_group[g] = (curr_by_group[g] or 0) + 1
     end
+    seen = seen or {}
     local used_curr = {}
     local out = {}
 
@@ -258,9 +291,9 @@ local function merge_extras(prior, current)
                 matched_label = keep_matched,
             }, 0)
         else
-            -- Current tick already reports this class — prior leftover was
-            -- likely claimed as a match. Holding it double-counts surplus.
-            if (curr_by_group[extra_group(p)] or 0) == 0 then
+            -- Current extras of this class, or the class still on camera as
+            -- a match: drop the prior. Only grace-keep when it vanished.
+            if (curr_by_group[extra_group(p)] or 0) == 0 and not seen[p.label] then
                 local misses = (tonumber(p.misses) or 0) + 1
                 if misses <= MAX_MISSES then
                     out[#out + 1] = shallow_copy_extra(p, misses)
@@ -326,7 +359,7 @@ local function presence_latch(input)
         return a.key < b.key
     end)
 
-    local extras = merge_extras(input.latched_extras, result.extra_detections)
+    local extras = merge_extras(input.latched_extras, result.extra_detections, seen_labels(result))
     local public_extras = {}
     for _, d in ipairs(extras) do
         public_extras[#public_extras + 1] = public_extra(d)

@@ -168,6 +168,29 @@ end)()
 t.eq(find_object(pin_rot.objects, "8e7f6b3a-0000-4000-8000-0000000000lk").status, "matched", "lock-frame: lock still origin when pin is off")
 t.eq(find_object(pin_rot.objects, "8e7f6b3a-0000-4000-8000-0000000000pn").status, "misrotated", "lock-frame: pin rotated vs lock is misrotated")
 
+-- A label stored as a tall box turned 90° lies wide, as its read does: a long
+-- axis has no front, so it is not turned half round.
+local axial = (function()
+    local input = {
+        expected = {
+            {
+                id = "8e7f6b3a-0000-4000-8000-0000000000lb",
+                ocr_values = { "C144" },
+                boundary = { x = 0.0, y = 0.0, width = 4.0, height = 8.0 },
+                rotation = 90.0,
+                is_anchor = false,
+                children = {},
+            },
+        },
+        registered_detections = {
+            { label = "C144", kind = "ocr", confidence = 0.9, x = -2.0, y = 2.0, width = 8.0, height = 4.0, rotation = 2.5 },
+        },
+        thresholds = { position = 8.0, rotation = 30.0 },
+    }
+    return json.decode(json.encode(validation(input)))
+end)()
+t.eq(find_object(axial.objects, "8e7f6b3a-0000-4000-8000-0000000000lb").status, "matched", "long axis: a wide read matches a tall box turned 90°")
+
 -- Two expected capacitors; only one detection. The matched sibling must not
 -- make the empty slot read as mismatched ("wrong type").
 local neighbor_result = (function()

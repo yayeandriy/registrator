@@ -53,6 +53,10 @@ local function identity(detection, expected, same_label)
     end
     local d_class = as_str(d.class_id)
     local e_class = as_str(exp_class_id)
+    -- A complex part's tagged box is only its own: never match by label.
+    if e_class:sub(1, 8) == "wrapper:" then
+        return d_class == e_class
+    end
     if d_class ~= "" and e_class ~= "" then
         return d_class == e_class
     end

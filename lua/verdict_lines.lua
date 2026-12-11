@@ -62,4 +62,44 @@ function lines.lines(input)
     return { lines = out }
 end
 
+
+-- Surplus rows: when both routines list the same label, keep Spatial's
+-- count (Presence already drops spatial-class leftovers when Spatial runs).
+function lines.merge_extras(rows)
+    local by_label, order = {}, {}
+    for _, row in ipairs(rows) do
+        local label = tostring(row.label or "")
+        local bucket = by_label[label]
+        if bucket == nil then
+            order[#order + 1] = label
+            by_label[label] = { p = 0, s = 0, row = row }
+            bucket = by_label[label]
+        end
+        if row._spatial then
+            bucket.s = bucket.s + 1
+        else
+            bucket.p = bucket.p + 1
+        end
+        if (row.confidence or 0) > (bucket.row.confidence or 0) then
+            bucket.row = row
+        end
+    end
+    local out, extra = {}, 0
+    for _, label in ipairs(order) do
+        local bucket = by_label[label]
+        local n = bucket.s > 0 and bucket.s or bucket.p
+        extra = extra + n
+        for _ = 1, n do
+            local row = {}
+            for k, v in pairs(bucket.row) do
+                if k ~= "_spatial" then
+                    row[k] = v
+                end
+            end
+            out[#out + 1] = row
+        end
+    end
+    return out, extra
+end
+
 return lines

@@ -201,6 +201,7 @@ local function run_live_inspect(input)
     if opts.presence then
         presence = run_presence(expected, frames, opts, spatial_expected, regions_of(visible_zones))
     end
+    presence, spatial = complex.demote(expected, presence, spatial)
     return {
         presence = presence,
         spatial = spatial,
