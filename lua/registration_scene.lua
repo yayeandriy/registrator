@@ -74,17 +74,32 @@ local function scene_cost(t, expected_flat, frames, skip_expected, skip_detected
     return cost / n
 end
 
+-- Twice the quad's area: the sum of its corners' squared distance to
+-- their centroid for a square, the scale a corner residual compares to.
+local function quad_spread(q)
+    local area = 0.0
+    for i = 1, 4 do
+        local p, n = q[i], q[i % 4 + 1]
+        area = area + p.x * n.y - n.x * p.y
+    end
+    return math.abs(area)
+end
+
+-- A corner off by this share of the quad's side still fits: a near-square
+-- anchor's quarter turns fit within it, and the scene picks among them.
+local FIT_SLACK = 0.05
+
 -- One rectangle cannot pin a unique similarity: index pairing of a
 -- 180°-shifted (or reverse-wound) quad maps the anchor onto itself
 -- and unregisters every other part to the far side of the board.
--- Try all 4 starts × 2 windings. Keep only well-scaled, low-residual
--- fits (a reflection pairing collapses scale). Among those, prefer
--- the candidate that lands the rest of the scene (class, else any
--- detection). Smallest |rotation| only when the scene is empty —
--- otherwise a ~177° stored box invents a flip while JPEG boxes stay
--- on the parts.
+-- Try all 4 starts × 2 windings. Keep only well-scaled fits whose corners
+-- land within `FIT_SLACK` of the best (a reflection pairing collapses
+-- scale). Among those, prefer the candidate that lands the rest of the
+-- scene (class, else any detection). Smallest |rotation| only when the
+-- scene is empty — otherwise a ~177° stored box invents a flip while
+-- JPEG boxes stay on the parts.
 local function single_quad_similarity(match, expected_flat, frames)
-    local det = registration_anchors.quad(match.detected)
+    local det = registration_anchors.quad(match.detected) or registration_anchors.box_quad(match.detected)
     if not det then
         return nil
     end
@@ -118,7 +133,7 @@ local function single_quad_similarity(match, expected_flat, frames)
             best_rss = c.rss
         end
     end
-    local rss_cut = best_rss + 1e-10 + 0.05 * math.max(best_rss, 1e-12)
+    local rss_cut = best_rss + 1e-10 + 2.0 * FIT_SLACK * FIT_SLACK * quad_spread(det)
     local best, best_scene, best_rot = nil, math.huge, math.huge
     local have_scene = false
     for _, c in ipairs(cands) do
@@ -153,7 +168,9 @@ local function fit_transform(matches, pairs, corner_pairs, expected_flat, frames
             return transform, nil
         end
     end
-    if #matches == 1 and #corner_pairs >= 4 then
+    -- An upright box is a quad too: a part turned a half (or, square, a
+    -- quarter) turn reads the same box, and only the scene tells them apart.
+    if #matches == 1 then
         local transform = single_quad_similarity(matches[1], expected_flat, frames)
         if transform then
             return transform, nil
@@ -189,63 +206,105 @@ local function detection_claimed(matches, d)
     return false
 end
 
--- After the anchor-only similarity, pair every other expected object
--- with the nearest unused detection (same class, else any) that the
--- coarse T already lands nearby. Those centers pull scale/rotation so
--- pins 30–60 board units off the single-rect map snap onto their slots.
--- Corner index-pairing is *not* reused here — a pin quad has the same
--- 180° ambiguity as the anchor, and a bad shift would undo the scene
--- vote `single_quad_similarity` already made.
+-- After the anchor-only similarity, pair expected objects with unused
+-- detections the coarse T already lands nearby, nearest first across
+-- the whole scene (same class before any class). Pairing in layout
+-- order lets a slot whose part is gone take its sibling's box from the
+-- next hole and push that sibling onto a box of another class.
+-- Those centers pull scale/rotation so pins 30–60 board units off the
+-- single-rect map snap onto their slots. Corner index-pairing is *not*
+-- reused here — a pin quad has the same 180° ambiguity as the anchor,
+-- and a bad shift would undo the scene vote `single_quad_similarity`
+-- already made.
+-- The gate is ~0.18 of the frame — 36–59 board units at the live 0.001
+-- scale is 0.04–0.07; wide enough for the coarse residual, tight enough
+-- to ignore a second-block ghost on the far side.
+local SCENE_GATE = 0.18 * 0.18
+
 local function collect_scene_matches(t, expected_flat, frames, anchor_matches)
-    local extra = {}
-    local claimed = {}
-    for _, m in ipairs(anchor_matches) do
-        table.insert(claimed, m)
-    end
-    for _, o in ipairs(expected_flat) do
-        if not match_is_expected(anchor_matches, o) then
-            local classes = expected_classes(o)
-            if type(classes) == "table" and #classes > 0 then
-                local ex, ey = pose.center(o)
-                local fx, fy = homography.apply(t, ex, ey)
-                if fx ~= nil then
-                    local best, best_dist, best_classed = nil, math.huge, false
-                    for _, frame in ipairs(frames or {}) do
-                        for _, d in ipairs(frame.detections or {}) do
-                            if not detection_claimed(claimed, d) then
-                                local dx, dy = pose.center(d)
-                                local dist = (dx - fx) * (dx - fx) + (dy - fy) * (dy - fy)
-                                local classed = expected.in_classes(d, classes)
-                                local take = false
-                                if classed and (not best_classed or dist < best_dist) then
-                                    take = true
-                                elseif not best_classed and not classed and dist < best_dist then
-                                    take = true
-                                end
-                                if take then
-                                    best, best_dist, best_classed = d, dist, classed
-                                end
+    local cands = {}
+    for oi, o in ipairs(expected_flat) do
+        local classes = expected_classes(o)
+        if not match_is_expected(anchor_matches, o) and type(classes) == "table" and #classes > 0 then
+            local ex, ey = pose.center(o)
+            local fx, fy = homography.apply(t, ex, ey)
+            if fx ~= nil then
+                local di = 0
+                for _, frame in ipairs(frames or {}) do
+                    for _, d in ipairs(frame.detections or {}) do
+                        di = di + 1
+                        if not detection_claimed(anchor_matches, d) then
+                            local dx, dy = pose.center(d)
+                            local dist = (dx - fx) * (dx - fx) + (dy - fy) * (dy - fy)
+                            if dist < SCENE_GATE then
+                                cands[#cands + 1] = {
+                                    oi = oi,
+                                    di = di,
+                                    o = o,
+                                    d = d,
+                                    dist = dist,
+                                    classed = expected.in_classes(d, classes),
+                                }
                             end
                         end
-                    end
-                    -- ~0.18 of the frame — 36–59 board units at the
-                    -- live 0.001 scale is 0.04–0.07; keep a gate wide
-                    -- enough for the coarse residual, tight enough to
-                    -- ignore a second-block ghost on the far side.
-                    if best and best_dist < 0.18 * 0.18 then
-                        local pair = { expected = o, detected = best }
-                        table.insert(extra, pair)
-                        table.insert(claimed, pair)
                     end
                 end
             end
         end
     end
+    table.sort(cands, function(a, b)
+        if a.classed ~= b.classed then
+            return a.classed
+        end
+        if a.dist ~= b.dist then
+            return a.dist < b.dist
+        end
+        if a.oi ~= b.oi then
+            return a.oi < b.oi
+        end
+        return a.di < b.di
+    end)
+    local extra, taken_o, taken_d = {}, {}, {}
+    for _, c in ipairs(cands) do
+        if not taken_o[c.oi] and not taken_d[c.di] then
+            taken_o[c.oi], taken_d[c.di] = true, true
+            extra[#extra + 1] = { expected = c.o, detected = c.d }
+        end
+    end
     return extra
 end
 
+local function landing_miss(t, m)
+    local ex, ey = pose.center(m.expected)
+    local dx, dy = pose.center(m.detected)
+    local fx, fy = homography.apply(t, ex, ey)
+    if fx == nil then
+        return math.huge
+    end
+    return math.sqrt((fx - dx) * (fx - dx) + (fy - dy) * (fy - dy))
+end
+
+-- Only the parts `t` already lands about as well as the typical one: a
+-- part moved a slot over pulls the fit off every part left in place.
+local function landed(t, extra)
+    local misses = {}
+    for i, m in ipairs(extra) do
+        misses[i] = landing_miss(t, m)
+    end
+    local sorted = { table.unpack(misses) }
+    table.sort(sorted)
+    local median = sorted[(#sorted + 1) // 2]
+    local kept = {}
+    for i, m in ipairs(extra) do
+        if misses[i] <= 2.0 * median + 1e-9 then
+            kept[#kept + 1] = m
+        end
+    end
+    return kept
+end
+
 local function refine_with_scene(t0, anchor_matches, expected_flat, frames)
-    local extra = collect_scene_matches(t0, expected_flat, frames, anchor_matches)
+    local extra = landed(t0, collect_scene_matches(t0, expected_flat, frames, anchor_matches))
     if #extra == 0 then
         return t0
     end

@@ -182,6 +182,21 @@ local function quad_corners(detected)
     return nil
 end
 
+-- An upright box's corners, clockwise from top-left; `nil` for an empty box.
+local function box_quad(detected)
+    local x, y = detected.x or 0.0, detected.y or 0.0
+    local w, h = detected.width or 0.0, detected.height or 0.0
+    if w <= 0.0 or h <= 0.0 then
+        return nil
+    end
+    return {
+        { x = x, y = y },
+        { x = x + w, y = y },
+        { x = x + w, y = y + h },
+        { x = x, y = y + h },
+    }
+end
+
 -- Every point correspondence the matched anchors give us: each match
 -- always contributes its own center pair, plus its 4 quad-corner pairs
 -- whenever the detection reports a real `corners` quad — see this file's
@@ -290,6 +305,7 @@ end
 
 registration_anchors.corners = expected_corners
 registration_anchors.quad = quad_corners
+registration_anchors.box_quad = box_quad
 registration_anchors.match = match_anchors
 registration_anchors.point_pairs = collect_point_pairs
 registration_anchors.corner_pairs = collect_corner_pairs

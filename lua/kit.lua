@@ -7,6 +7,7 @@
 --                                     -- is_anchor, loose_match, children
 --   components = { component... },   -- id, inspection_profile_id, name, class_ids,
 --                                     -- text_values, symmetry, thresholds,
+--                                     -- real_size = { long, lat } (mm),
 --                                     -- wrapper_class_id | wrapper_text,
 --                                     -- part_ids, wrapper_part_id
 --   classes    = { class... },       -- id, label, vision_model_id
@@ -16,7 +17,7 @@
 -- Output: {
 --   expected = { object... },  -- placement geometry plus yolo_classes,
 --                               -- yolo_class_refs, ocr_values, vision_model_id,
---                               -- symmetry, thresholds, wrapper, parts;
+--                               -- symmetry, thresholds, real_size, wrapper, parts;
 --                               -- children nested
 --   catalog  = { component... }, -- this profile's components that can be seen:
 --                                 -- id, name, yolo_classes, yolo_class_refs,
@@ -42,17 +43,11 @@ local function str(v)
 end
 
 local function list(v)
-    if type(v) == "table" then
-        return v
-    end
-    return {}
+    return type(v) == "table" and v or {}
 end
 
 local function num(v)
-    if type(v) == "number" then
-        return v
-    end
-    return nil
+    return type(v) == "number" and v or nil
 end
 
 local function trim(s)
@@ -200,6 +195,14 @@ local function thresholds_of(o, comps, draft)
     return { distance = distance, rotation = rotation }
 end
 
+-- Millimetres; the part's `thresholds.distance` is read in them.
+local function real_size_of(comps)
+    local size = comps[1] and comps[1].real_size
+    if type(size) == "table" and (num(size.long) or 0) > 0 and (num(size.lat) or 0) > 0 then
+        return { long = size.long, lat = size.lat }
+    end
+end
+
 local function symmetry_of(comps)
     if comps[1] and trim(comps[1].symmetry) ~= "" then
         return str(comps[1].symmetry)
@@ -304,6 +307,7 @@ local function expected(objects, components, classes, draft)
             symmetry = symmetry_of(comps),
             loose_match = o.loose_match == true,
             thresholds = thresholds_of(o, comps, draft),
+            real_size = real_size_of(comps),
             yolo_classes = yolo_classes(o, comps, cls, classes),
             yolo_class_refs = class_refs(cls),
             ocr_values = texts,

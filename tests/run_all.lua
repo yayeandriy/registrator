@@ -11,6 +11,7 @@ local suites = {
     "test_validation.lua",
     "test_ruller.lua",
     "test_layout.lua",
+    "test_scene_turns.lua",
     "test_accumulator.lua",
     "test_presence_validator.lua",
     "test_presence_fields.lua",

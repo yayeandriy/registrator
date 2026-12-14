@@ -13,7 +13,8 @@ local classes = {
 
 local components = {
     { id = "k-duck", inspection_profile_id = "p1", name = "Duck", class_ids = { "c-duck", "c-duck" },
-      text_values = {}, symmetry = "180", thresholds = { distance = 4 } },
+      text_values = {}, symmetry = "180", thresholds = { distance = 4 },
+      real_size = { long = 7, lat = 5 } },
     { id = "k-label", inspection_profile_id = "p1", name = "Label", class_ids = {},
       text_values = { " SN-1 ", "", "=serial", "{lot}" }, symmetry = "" },
     { id = "k-other", inspection_profile_id = "p2", name = "Elsewhere", class_ids = { "c-bolt" },
@@ -52,6 +53,7 @@ t.eq(duck.yolo_class_refs[1].vision_model_id, "m1", "class refs carry their mode
 t.eq(duck.vision_model_id, "m1", "the model comes from the linked classes")
 t.eq(duck.symmetry, "180", "symmetry comes from the component")
 t.eq(duck.thresholds.distance, 4, "thresholds come from the component")
+t.eq(duck.real_size.long, 7, "the real size comes from the component, in mm")
 t.is_nil(duck.thresholds.rotation, "an unset threshold stays unset")
 t.eq(duck.x, 1, "geometry is kept")
 
@@ -61,6 +63,7 @@ t.eq(#label.ocr_values, 1, "blank text and unfilled formulas are not read")
 t.eq(label.ocr_values[1], "SN-1", "OCR values are trimmed")
 t.eq(label.symmetry, "inf", "a blank symmetry falls back to any rotation")
 t.is_nil(label.thresholds, "no thresholds when the component has none")
+t.is_nil(label.real_size, "no real size when the component has none")
 t.is_nil(label.vision_model_id, "no model without a class")
 
 t.eq(out.expected[2].yolo_classes[1], "Bolt", "a bare name matches a class label case-insensitively")

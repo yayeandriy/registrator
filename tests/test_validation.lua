@@ -55,6 +55,25 @@ t.is_nil(led.matched_label, "basic: missing object has no matched_label")
 t.eq(#result.extra_detections, 1, "basic: one extra detection")
 t.eq(result.extra_detections[1].label, "capacitor", "basic: extra detection label")
 
+-- A box left over beside placed parts of its class is an extra only when it
+-- reads about as surely as the weakest of them.
+local leftovers = (function()
+    local function pin(id, x)
+        return { id = id, yolo_classes = { "pin" }, boundary = { x = x, y = 0, width = 2, height = 2 },
+            rotation = 0.0, is_anchor = false, children = {} }
+    end
+    local function box(x, confidence)
+        return { label = "pin", confidence = confidence, x = x, y = 0, width = 2, height = 2, kind = "yolo" }
+    end
+    return json.decode(json.encode(validation({
+        expected = { pin("8e7f6b3a-0000-4000-8000-0000000000e1", 0), pin("8e7f6b3a-0000-4000-8000-0000000000e2", 20) },
+        registered_detections = { box(0, 0.9), box(20, 0.8), box(40, 0.75), box(60, 0.6) },
+    })))
+end)()
+t.eq(leftovers.matched, 2, "leftovers: both pins placed")
+t.eq(leftovers.extra, 1, "leftovers: only the sure leftover pin is an extra")
+t.close(leftovers.extra_detections[1].confidence, 0.75, 1e-9, "leftovers: the weak box is not a part")
+
 -- Rotation comparison: an expected object at 10 degrees, a registered
 -- detection reporting 100 degrees -> 90 degree raw difference, but
 -- `angle_diff_mod_180` folds it to 90 exactly at the boundary; nudge to

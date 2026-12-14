@@ -54,30 +54,15 @@ local function assign_layout(expected_flat, detections, thresholds)
     end
     local assignment = hungarian.assign(cost, n, m)
     local claimed = {}
-    local pairs = {}
     local paired = {}
-    for i, o in ipairs(expected_flat) do
+    for i = 1, n do
         local j = assignment[i]
         if j and cost[i][j] < hungarian.INF / 2 then
-            local detected = detections[j]
-            claimed[detected._idx] = true
-            pairs[#pairs + 1] = { object = o, detected = detected }
-            paired[i] = detected
+            claimed[detections[j]._idx] = true
+            paired[i] = detections[j]
         end
     end
-
-    local lock_for = spatial.lock_finder(pairs)
-    local objects = {}
-    for i, o in ipairs(expected_flat) do
-        if paired[i] then
-            objects[i] = spatial.scored(o, paired[i], thresholds, lock_for(o))
-        end
-    end
-    for i, o in ipairs(expected_flat) do
-        if not paired[i] then
-            objects[i] = spatial.unpaired(o, detections, thresholds, claimed, expected_flat)
-        end
-    end
+    local objects = spatial.rows(expected_flat, paired, detections, thresholds, claimed)
     return spatial.result(objects, detections, claimed)
 end
 

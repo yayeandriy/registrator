@@ -62,9 +62,10 @@
 -- result actually has determined depends on how many independent point
 -- pairs the matched anchors contributed (see `collect_point_pairs`,
 -- `collect_corner_pairs`, and `fit_transform` below):
---   - 1 anchor, no quad: 1 point pair -> only per-axis scale + translation
---     (`a`/`d` set, `b`/`c`/`px`/`py` left 0, no rotation — rotation
---     needs a second point).
+--   - 1 anchor, upright box (no quad): its box corners stand in for a
+--     quad, so the single-quad tier below turns it the half (or, near
+--     square, quarter) turn the rest of the scene lands best. Only a
+--     box with no size falls back to per-axis scale + translation.
 --   - 2 anchors, no quads: 2 point pairs -> a similarity transform
 --     (rotation + *uniform* scale + translation, no shear/perspective).
 --   - 3+ point pairs (extra anchors' centers, and/or any matched
@@ -72,7 +73,7 @@
 --     general *affine* least-squares fit — rotation, independent
 --     per-axis scale, and shear, but still no perspective (`px`/`py`
 --     stay 0).
---   - 1 matched quad (4 genuine corners): a similarity transform
+--   - 1 matched quad (4 corners): a similarity transform
 --     (uniform scale + rotation + translation). Corners are *not*
 --     paired by index — a rectangle cannot tell 0° from 180°, and a
 --     wrong start corner invents a flip. A homography from one

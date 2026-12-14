@@ -2,7 +2,7 @@
 -- (global assignment): tagging, lock frames, scored / mismatched /
 -- missing rows, extras and the result envelope.
 --
--- Needs `expected` and `pose`.
+-- Needs `class_match`, `expected` and `pose`.
 
 local spatial = {}
 
@@ -115,11 +115,81 @@ function spatial.unpaired(o, detections, thresholds, claimed, expected_flat)
     return row(o, "missing")
 end
 
+-- A box left over beside placed parts of its class is an extra part only
+-- when it reads about as surely as the weakest of them: a reader takes a
+-- bare hole or a shadow for a part, less surely than the parts on the board.
+local EXTRA_SHARE = 0.85
+
+local function weakest_by_class(detections, claimed)
+    local weakest = {}
+    for _, d in ipairs(detections) do
+        if claimed[d._idx] then
+            local key = class_match.key(d)
+            weakest[key] = math.min(weakest[key] or math.huge, d.confidence or 0.0)
+        end
+    end
+    return weakest
+end
+
+local OFF_SLOT = { mispositioned = true, mispositioned_misrotated = true }
+
+-- The weakest read of each class among parts sitting on their slots.
+local function weakest_in_place(objects, paired)
+    local weakest = {}
+    for i, r in pairs(objects) do
+        if not OFF_SLOT[r.status] then
+            local key = class_match.key(paired[i])
+            weakest[key] = math.min(weakest[key] or math.huge, paired[i].confidence or 0.0)
+        end
+    end
+    return weakest
+end
+
+-- Rows for `expected_flat` from `paired[i]` (the detection claimed for
+-- object `i`). A box claimed off its slot that reads less surely than
+-- the parts of its class in place is a hole or a shadow, not the part
+-- moved: it is let go and the slot scores unpaired.
+function spatial.rows(expected_flat, paired, detections, thresholds, claimed)
+    local pairs_list = {}
+    for i, o in ipairs(expected_flat) do
+        if paired[i] then
+            pairs_list[#pairs_list + 1] = { object = o, detected = paired[i] }
+        end
+    end
+    local lock_for = spatial.lock_finder(pairs_list)
+    local objects = {}
+    for i, o in ipairs(expected_flat) do
+        if paired[i] then
+            objects[i] = spatial.scored(o, paired[i], thresholds, lock_for(o))
+        end
+    end
+    local weakest = weakest_in_place(objects, paired)
+    for i, r in pairs(objects) do
+        local d = paired[i]
+        local floor = weakest[class_match.key(d)]
+        if OFF_SLOT[r.status] and floor and (d.confidence or 0.0) < EXTRA_SHARE * floor then
+            claimed[d._idx] = nil
+            objects[i] = nil
+        end
+    end
+    for i, o in ipairs(expected_flat) do
+        if not objects[i] then
+            objects[i] = spatial.unpaired(o, detections, thresholds, claimed, expected_flat)
+        end
+    end
+    return objects
+end
+
 -- Envelope over `objects`; unclaimed non-OCR detections are extras.
 function spatial.result(objects, detections, claimed)
     local extra_detections = {}
+    local weakest = weakest_by_class(detections, claimed)
+    local function sure(d)
+        local floor = weakest[class_match.key(d)]
+        return floor == nil or (d.confidence or 0.0) >= EXTRA_SHARE * floor
+    end
     for _, d in ipairs(detections) do
-        if not claimed[d._idx] and not expected.is_ocr_kind(d.kind) then
+        if not claimed[d._idx] and not expected.is_ocr_kind(d.kind) and sure(d) then
             extra_detections[#extra_detections + 1] = {
                 label = d.label,
                 confidence = d.confidence,

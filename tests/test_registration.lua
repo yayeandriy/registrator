@@ -87,6 +87,41 @@ t.close(two_anchor_result.transform.d, 0.0, 1e-6, "two anchors: transform.d (90d
 t.close(two_anchor_result.transform.c, 0.02, 1e-6, "two anchors: transform.c")
 t.close(two_anchor_result.transform.b, -0.02, 1e-6, "two anchors: transform.b")
 
+-- A near-square plate turned -6° under its parts: its quarter-turn
+-- pairings fit the corners a hair better, the parts pick the true turn.
+local turned_plate = (function()
+    local function part(cls, x, y, w, h, rotation, anchor)
+        return { yolo_classes = { cls }, boundary = { x = x, y = y, width = w, height = h },
+            rotation = rotation, is_anchor = anchor or false, symmetry = "90", children = {} }
+    end
+    local function det(label, x, y, w, h, corners)
+        return { label = label, confidence = 0.9, x = x, y = y, width = w, height = h, corners = corners }
+    end
+    local input = {
+        detections = { { t = 0.0, detections = {
+            det("square", 0.47178, 0.32814, 0.16085, 0.15924, {
+                { x = 0.49211, y = 0.48738 }, { x = 0.47178, y = 0.34874 },
+                { x = 0.61229, y = 0.32814 }, { x = 0.63263, y = 0.46677 } }),
+            det("boltik", 0.48430, 0.38094, 0.01538, 0.01758),
+            det("boltik", 0.56342, 0.36995, 0.01831, 0.01685),
+            det("wintik", 0.54803, 0.42928, 0.01538, 0.01612),
+            det("wintik", 0.51507, 0.40657, 0.01465, 0.01685),
+            det("wintik", 0.60151, 0.42196, 0.00879, 0.01465),
+        } } },
+        expected = {
+            part("square", 630.31, 454.36, 225.94, 228.92, 357.95, true),
+            part("wintik", 734.24, 602.72, 24.51, 25.96, 0.0),
+            part("boltik", 768.13, 508.27, 28.84, 30.28, 90.0),
+            part("boltik", 636.19, 514.76, 28.84, 30.28, 0.0),
+            part("wintik", 685.21, 560.90, 23.07, 25.96, 0.0),
+            part("wintik", 823.65, 596.95, 24.51, 24.51, 90.0),
+        },
+    }
+    return json.decode(json.encode(registration(input)))
+end)()
+local turn = math.deg(math.atan(turned_plate.transform.c, turned_plate.transform.a))
+t.ok(turn < 0.0 and turn > -10.0, "turned plate: the parts pick the -6° turn, not a quarter turn")
+
 if not t.summary("registration") then
     os.exit(1)
 end

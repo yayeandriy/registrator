@@ -147,30 +147,15 @@ local function validation(input)
     -- part next to a correctly matched sibling must be "missing", not
     -- "incorrect · wrong type" via the sibling's detection.
     local claimed = {}
-    local pairs = {}
     local paired = {}
-    for _, o in ipairs(expected_flat) do
+    for i, o in ipairs(expected_flat) do
         local det = nearest_match(o, detections, claimed)
         if det then
             claimed[det._idx] = true
-            pairs[#pairs + 1] = { object = o, detected = det }
-            paired[o] = det
+            paired[i] = det
         end
     end
-
-    local lock_for = spatial.lock_finder(pairs)
-    local objects = {}
-    for i, o in ipairs(expected_flat) do
-        local det = paired[o]
-        if det then
-            objects[i] = spatial.scored(o, det, thresholds, lock_for(o))
-        end
-    end
-    for i, o in ipairs(expected_flat) do
-        if not paired[o] then
-            objects[i] = spatial.unpaired(o, detections, thresholds, claimed, expected_flat)
-        end
-    end
+    local objects = spatial.rows(expected_flat, paired, detections, thresholds, claimed)
     return spatial.result(objects, detections, claimed)
 end
 
