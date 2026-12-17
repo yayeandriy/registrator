@@ -163,18 +163,19 @@ function session.rescan(input)
     return { failed = true, forget = forget }
 end
 
--- A complete PASS finishes the still at once and surplus fails it at once.
--- A miss waits for a multi-view still to settle and then for the grace,
--- so a dropout of one or two ticks never decides the run.
+-- A complete PASS finishes the still at once. A multi-view still settles
+-- before anything fails it: the part it took over from may still be on
+-- its way out. Then surplus fails it at once, and a miss waits for the
+-- grace, so a dropout of one or two ticks never decides the run.
 local function sample(tick)
     if tick.complete_pass then
         return "pass"
     end
-    if tick.has_extras then
-        return "fail"
-    end
     if tick.multi_view and tick.ticks_on_view < tick.settle_ticks then
         return nil
+    end
+    if tick.has_extras then
+        return "fail"
     end
     if tick.fail_ticks >= math.max(1, tick.fail_grace) then
         return "fail"

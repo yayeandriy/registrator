@@ -45,6 +45,12 @@ t.eq(pass.result, "pass", "pass")
 local surplus = tick({ verdict = verdict("fail", false, 1), ticks_on_view = 0 })
 t.eq(surplus.result, "fail", "surplus fails without the grace")
 
+local leaving = tick({ verdict = verdict("fail", false, 1), multi_view = true, ticks_on_view = 1, views_left = 1 })
+t.eq(leaving.action, "none", "surplus on a fresh multi-view still waits for it to settle")
+local stays = tick({ verdict = verdict("fail", false, 1), multi_view = true, views_left = 1 })
+t.eq(stays.action, "view", "surplus that stays fails the settled still")
+t.eq(stays.result, "fail", "fail")
+
 local miss1 = tick({ verdict = verdict("fail", false) })
 t.eq(miss1.action, "none", "one miss waits")
 t.eq(miss1.fail_ticks, 1, "miss counted")
