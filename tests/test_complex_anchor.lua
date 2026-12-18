@@ -154,6 +154,14 @@ local scored = run(gated)
 t.eq(scored.anchor, "found", "a complex tip holding its parts is the anchor")
 t.eq(status(scored, "a-pin"), "matched", "and the view is scored")
 
+-- A text placed Spatially inside a zone is read there like any other part.
+local texted = board({ { text = "C144" } }, { { text = "C145" } })
+texted[2].routines = { "spatial_validate" }
+texted[5].routines = { "spatial_validate" }
+local read = run(texted)
+t.eq(status(read, "a-text"), "matched", "a zone scores the text of its own tip")
+t.eq(status(read, "b-text"), "matched", "and the other zone its own")
+
 if not t.summary("complex_anchor") then
     os.exit(1)
 end

@@ -8,7 +8,7 @@ Every algorithm here is written exactly once, in `lua/`, and is meant to run **b
 
 ## Contents
 
-- `lua/registration.lua`, `lua/validation.lua`, `lua/presence_validator.lua`, `lua/presence_latch.lua`, `lua/accumulator.lua`, `lua/zone.lua`, `lua/live.lua` (`live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned.lua`), `lua/inspect_view.lua`, `lua/prepare.lua` — the algorithms. Each file's own header comment is the authoritative spec; `SCHEMA.md` is a field-level index into them.
+- `lua/registration.lua`, `lua/validation.lua`, `lua/presence_validator.lua`, `lua/presence_latch.lua`, `lua/accumulator.lua`, `lua/zone.lua`, `lua/live.lua` (`live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned_dets.lua` / `live_zoned.lua`), `lua/inspect_view.lua`, `lua/prepare.lua` — the algorithms. Each file's own header comment is the authoritative spec; `SCHEMA.md` is a field-level index into them.
 - `lua/verdict.lua`, `lua/ocr_window.lua`, `lua/session.lua`, `lua/session_zones.lua`, dispatched by `lua/session_host.lua` — the live-session policy (shown verdict, OCR settle, zone latch, settle gate, completion, next still, anchor search, router completion). Clients only keep the counters these ops return and paint the answer.
 - `lua/json.lua` — a small dependency-free JSON encode/decode for hosts with no native Lua-table marshaling (the Swift host), and the JSON-text boundary of `session_host.lua`, which both hosts call the same way.
 - `tests/` — a pure-Lua test suite (no Rust/Swift toolchain needed) exercising all three scripts across the same JSON-string boundary a real Swift host would use. Run with:

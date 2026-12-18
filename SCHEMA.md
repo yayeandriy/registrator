@@ -357,7 +357,7 @@ Frame slack is `0.02`. Exclusive assignment: each placement belongs to the small
 
 ## `live.lua`
 
-iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles.json`: its libraries as locals, then `live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned.lua` / `live.lua` sharing one chunk. `register_with` calls `registration.lua` with `{ "op": "register_with", "transform", "detections" }` — not a second inverse map.
+iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles.json`: its libraries as locals, then `live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned_dets.lua` / `live_zoned.lua` / `live.lua` sharing one chunk. `register_with` calls `registration.lua` with `{ "op": "register_with", "transform", "detections" }` — not a second inverse map.
 
 **Input (inspect):**
 
