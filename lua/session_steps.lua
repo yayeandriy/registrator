@@ -231,12 +231,6 @@ local function settle(s, run, rules, scored, v, readings, hold)
     s.spatial_hold = hold
     s.dirty = false
     s.published = settled.fingerprint
-    if zoned then
-        s.zone_holds = steps.call(session_zones.latch, {
-            holds = s.zone_holds, visible = scored.visible_zones or {}, verdict = v,
-        }).holds or {}
-        v = compose(s, run, v)
-    end
     steps.complete(s, run, rules, v, scored.view_id, false)
 end
 
@@ -265,19 +259,28 @@ function steps.judge(s, run, rules, scored)
     })
     local ocr = merged.ocr or {}
     s.ocr_box_ticks, s.ocr_empty_ticks = ocr.box_ticks or 0, ocr.empty_ticks or 0
+    local readings = {
+        ocr_done = ocr.tick_finished == true, want_spatial = run.spatial == true,
+        spatial_scored = spatial ~= nil, want_presence = run.presence == true,
+        presence_scored = presence ~= nil,
+    }
     local v
     if zoned then
+        -- A zone locks on its own parts' agreement, whichever other zones
+        -- are in the picture.
+        if steps.call(session.readings_ready, readings).ready then
+            local latched = steps.call(session_zones.latch, {
+                holds = s.zone_holds, visible = scored.visible_zones or {}, verdict = merged.verdict,
+                seen = s.zone_seen, agree = session.SETTLE_AGREE,
+            })
+            s.zone_holds, s.zone_seen = latched.holds or {}, latched.seen or {}
+        end
         v = compose(s, run, merged.verdict, scored.visible_zones)
     else
         local latched = steps.call(session_zones.latch_rows, { verdict = merged.verdict, latched = s.matched_rows })
         s.matched_rows = latched.latched or {}
         v = latched.verdict
     end
-    local readings = {
-        ocr_done = ocr.tick_finished == true, want_spatial = run.spatial == true,
-        spatial_scored = spatial ~= nil, want_presence = run.presence == true,
-        presence_scored = presence ~= nil,
-    }
     local hold = spatial ~= nil and scored.spatial_hold or nil
     settle(s, run, rules, scored, v, readings, hold)
 end

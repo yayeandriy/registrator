@@ -46,7 +46,7 @@ local function fresh()
         published = "", candidate = "", hits = 0, dirty = true,
         ocr_box_ticks = 0, ocr_empty_ticks = 0,
         view_ticks = 0, fail_ticks = 0, anchor_ticks = 0,
-        views_done = {}, zone_holds = {}, awaiting_next = false, proposals = {},
+        views_done = {}, zone_holds = {}, zone_seen = {}, awaiting_next = false, proposals = {},
         tick_ms = FIRST_TICK_MS, phase = "reading", matched_rows = {}, epoch = 0,
     }
 end

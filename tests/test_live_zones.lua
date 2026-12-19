@@ -85,9 +85,34 @@ t.eq(zoned.anchor, "found", "one zone: the tip is found")
 t.eq(#zoned.visible_zones, 1, "one zone is enough to zone the view")
 local seen = zoned.visible_zones[1]
 t.eq(seen.object_id, TIP, "the tip's zone is seen")
-t.ok(type(seen.region) == "table" and #seen.region == 4, "the zone's frame region comes back")
-t.close(seen.region[1].x, 0.08, 1e-6, "the region follows the tip into the frame")
+t.eq(#zoned.zone_regions, 1, "a zone seen whole is placed on the picture")
+t.close(zoned.zone_regions[1].region[1].x, 0.08, 1e-6, "the region follows the tip into the frame")
 t.eq(missing(zoned), 1, "the pin outside the region does not count for Presence")
+
+
+local late = round(live({
+    expected = expected,
+    frames = { { t = 0, detections = {} }, frame(), frame() },
+    presence = true,
+    spatial = true,
+    frame_aspect = 1,
+    zones = { around_tip },
+}))
+t.eq(late.anchor, "found", "a tip missing from the first frames is still found in the window")
+t.eq(#late.zone_regions, 1, "and its zone is placed")
+
+local finished = round(live({
+    expected = expected,
+    frames = { frame(), frame(), frame() },
+    presence = true,
+    spatial = true,
+    frame_aspect = 1,
+    zones = { around_tip },
+    completed_zone_ids = { TIP },
+}))
+t.eq(#finished.visible_zones, 0, "a zone scored for good is not scored again")
+t.eq(#finished.zone_regions, 1, "but it is still placed on the picture")
+t.eq(finished.zone_regions[1].object_id, TIP, "by its tip")
 
 local elsewhere = run({ { object_id = "bbbbbbbb-0000-4000-8000-0000000000ff", points = around_tip.points } })
 t.eq(#elsewhere.visible_zones, 0, "a zone of another view's tip is left out")

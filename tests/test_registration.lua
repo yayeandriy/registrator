@@ -122,6 +122,24 @@ end)()
 local turn = math.deg(math.atan(turned_plate.transform.c, turned_plate.transform.a))
 t.ok(turn < 0.0 and turn > -10.0, "turned plate: the parts pick the -6° turn, not a quarter turn")
 
+-- A box square to the frame says nothing of which way the part is turned,
+-- a quad that is not does.
+local function registered_rotation(corners)
+    local input = {
+        detections = { { t = 0.0, detections = { { label = "button", confidence = 0.9, x = 0.4, y = 0.4, width = 0.2, height = 0.2, corners = corners } } } },
+        expected = { { id = "8e7f6b3a-0000-4000-8000-00000000000a", yolo_classes = { "button" }, boundary = { x = 0.0, y = 0.0, width = 10.0, height = 10.0 }, rotation = 0.0, is_anchor = true, children = {} } },
+    }
+    return json.decode(json.encode(registration(input))).registered_detections[1].rotation
+end
+t.is_nil(
+    registered_rotation({ { x = 0.4, y = 0.4 }, { x = 0.6, y = 0.4 }, { x = 0.6, y = 0.6 }, { x = 0.4, y = 0.6 } }),
+    "an upright quad carries no turn"
+)
+t.ok(
+    registered_rotation({ { x = 0.5, y = 0.4 }, { x = 0.6, y = 0.5 }, { x = 0.5, y = 0.6 }, { x = 0.4, y = 0.5 } }) ~= nil,
+    "a turned quad carries its turn"
+)
+
 if not t.summary("registration") then
     os.exit(1)
 end

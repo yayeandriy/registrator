@@ -146,12 +146,33 @@ local h = zones.latch({ holds = {}, visible = visible, verdict = live }).holds
 h = zones.latch({ holds = h, visible = visible, verdict = live }).holds
 t.eq(#h, 1, "a zone locks once")
 t.eq(h[1].pass, true, "zone passed")
+t.eq(h[1].rows[1].zone, "a", "a held part wears the zone it landed in")
+t.eq(live.rows[1].zone, nil, "the live row itself is left as it was")
+local fresh = zones.compose({ zone_ids = { "a" }, live = live, holds = {}, visible = visible })
+t.eq(fresh.verdict.rows[1].zone, "a", "a part scored live wears its zone too")
 local sheet = zones.compose({ zone_ids = { "a", "b" }, live = live, holds = h, visible = {} })
 t.eq(sheet.verdict.result, "scoring", "open zones keep scoring")
 t.eq(#sheet.zones, 2, "one chip per zone")
 t.eq(sheet.zones[2].pending, true, "unseen zone pending")
 h[#h + 1] = { object_id = "b", pass = true, rows = {} }
 t.eq(zones.compose({ zone_ids = { "a", "b" }, live = {}, holds = h, visible = {} }).verdict.result, "pass", "all zones held pass")
+
+-- A zone locks once its own parts say the same twice, on any ticks that saw it.
+local pending_pin = { rows = { { object_id = "pin", label = "pin", status = "pending" } } }
+local seen_a = zones.latch({ holds = {}, visible = visible, verdict = live, agree = 2 })
+t.eq(#seen_a.holds, 0, "one reading is not enough to lock a zone")
+local gone = zones.latch({ holds = {}, visible = {}, verdict = live, seen = seen_a.seen, agree = 2 })
+t.eq(#gone.holds, 0, "a tick that did not see it does not lock it")
+local again = zones.latch({ holds = {}, visible = visible, verdict = live, seen = gone.seen, agree = 2 })
+t.eq(#again.holds, 1, "the same reading on a later sighting locks it")
+local changed = zones.latch({
+    holds = {}, visible = visible, agree = 2,
+    verdict = { rows = { { object_id = "pin", label = "pin", status = "missing" } } },
+    seen = seen_a.seen,
+})
+t.eq(#changed.holds, 0, "a different reading starts over")
+t.eq(#zones.latch({ holds = {}, visible = visible, verdict = pending_pin, agree = 1 }).holds, 0,
+    "a part still unsettled locks nothing")
 
 -- OCR window.
 t.eq(ocr_window.hits("ab-12", "AB12"), true, "punctuation ignored")

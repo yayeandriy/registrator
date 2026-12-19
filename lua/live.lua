@@ -158,7 +158,7 @@ local function run_live_inspect(input)
     expected = wrapper.expected(expected)
     local spatial_expected = spatial_only_tree(expected)
     opts.zones = opts.spatial and zone.zones_on(opts.zones, spatial_expected) or {}
-    local spatial, transform, zone_transforms, visible_zones = nil, nil, {}, {}
+    local spatial, transform, zone_transforms, visible_zones, zone_regions = nil, nil, {}, {}, {}
     local anchor = "not_required"
     if opts.spatial then
         if #spatial_expected == 0 then
@@ -172,12 +172,12 @@ local function run_live_inspect(input)
                 lacks = lacks,
             }
         end
-        local result, t, zt, vz, seen = run_spatial_window(spatial_expected, expected, frames, opts)
+        local result, t, zt, vz, seen, regions = run_spatial_window(spatial_expected, expected, frames, opts)
         if #opts.zones > 0 then
             strip_settled_anchor_spatial(result)
         end
         spatial, transform = result, t
-        zone_transforms, visible_zones = zt or {}, vz or {}
+        zone_transforms, visible_zones, zone_regions = zt or {}, vz or {}, regions or {}
         if anchor_expected(spatial_expected, opts.zones) then
             if seen then
                 anchor = "found"
@@ -208,6 +208,7 @@ local function run_live_inspect(input)
         transform = transform,
         zone_transforms = zone_transforms,
         visible_zones = visible_zones,
+        zone_regions = zone_regions,
         anchor = anchor,
         lacks = lacks,
     }

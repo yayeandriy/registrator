@@ -154,7 +154,7 @@ local function register_detection(hinv, d)
     -- registered detection's are directly comparable — see `validation.lua`).
     local rotation = nil
     local corners = registration_anchors.quad(d)
-    if corners then
+    if corners and not registration_anchors.square_to_frame(corners) then
         local tl_x, tl_y = homography.unapply(hinv, corners[1].x, corners[1].y)
         local tr_x, tr_y = homography.unapply(hinv, corners[2].x, corners[2].y)
         rotation = math.deg(math.atan(tr_y - tl_y, tr_x - tl_x))

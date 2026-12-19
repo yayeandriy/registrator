@@ -30,7 +30,7 @@ local done = call("session", "completion", {
 t.eq(done.action, "finish", "completion over JSON")
 
 local empty = host(json.encode({ module = "zones", op = "latch", args = { holds = {}, visible = {} } }))
-t.eq(empty, '{"holds":[]}', "empty arrays encode as arrays")
+t.eq(empty:find('"holds":[]', 1, true) ~= nil, true, "empty arrays encode as arrays")
 
 local placed = call("populate", "place", {
     detections = { { label = "pin", confidence = 0.9, x = 0, y = 0, width = 4, height = 4, kind = "yolo" } },

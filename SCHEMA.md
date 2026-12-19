@@ -379,9 +379,9 @@ iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles
 }
 ```
 
-**Output:** `{ "presence", "spatial", "transform", "zone_transforms": [["<id>", { "tx", "ty", "a", "b", "c", "d", "px", "py" }]], "visible_zones": [{ "object_id", "member_ids", "region"? }], "anchor": "not_required"|"searching"|"found" }`. `searching` carries no rows.
+**Output:** `{ "presence", "spatial", "transform", "zone_transforms": [["<id>", { "tx", "ty", "a", "b", "c", "d", "px", "py" }]], "visible_zones": [{ "object_id", "member_ids" }], "zone_regions": [{ "object_id", "region": [{ "x", "y" }] }], "anchor": "not_required"|"searching"|"found" }`. `searching` carries no rows.
 
-Zones count only when `spatial` is on and their tip is an expected placement; one is enough to score zone by zone. Each zone's tip places its polygon in the frame; Spatial scores only the detections inside it, and only while the whole polygon is in the frame. A wrapped tip (a group's wrapper, below) binds only the box tagged for it, and a plain tip only an untagged box, so tips of one class are told apart by their parts. `region` is that polygon in frame coordinates, on the last frame, while it is whole. With zones, Presence counts only the detections inside a `region`.
+Zones count only when `spatial` is on and their tip is an expected placement; one is enough to score zone by zone. Each zone's tip places its polygon in the frame; Spatial scores only the detections inside it, and only while the whole polygon is in the frame. A wrapped tip (a group's wrapper, below) binds only the box tagged for it, and a plain tip only an untagged box, so tips of one class are told apart by their parts. `zone_regions` lists every zone whose polygon lies whole in the last frame (also one scored for good, in `completed_zone_ids`), the polygon in frame coordinates. With zones, Presence counts only the detections inside the polygon of a visible zone.
 
 Other ops: `{ "op": "transform_agrees", "a", "b" }` → `{ "agrees" }`; `{ "op": "consensus_transform", "transforms" }` → `{ "transform" }`; `{ "op": "fill", "accumulated", "frames" }` → `{ "detections" }` (`registered_for_spatial_validation`).
 
@@ -443,7 +443,7 @@ Every live-session decision a client used to make: the verdict it shows, OCR set
 | `ocr.drop_stale` | `frames`, `live_labels`, `needles`, `ocr_ticked` | `{ frames }` |
 | `ocr.text_reads` | `mode` (`frame` · `window` · `view`), `reads`, `frames`, `pool`, `needles` | `{ reads, pool }` — the reads Presence scores: `window` adds expected text read in the window's frames, `view` adds expected text kept in `pool` since the view began. The host keeps `pool` and empties it when the view changes |
 | `zones.latch` | `holds`, `visible`, `verdict` | `{ holds: [{ object_id, pass, rows }] }` |
-| `zones.compose` | `zone_ids`, `live`, `holds`, `visible` | `{ verdict, zones: [{ object_id, matched, total, pending }] }` |
+| `zones.compose` | `zone_ids`, `live`, `holds`, `visible` | `{ verdict, zones: [{ object_id, matched, total, pending }] }`; each member row wears `zone`, the object id of the tip whose zone it landed in |
 | `zones.latch_rows` | `verdict?`, `latched` | `{ verdict?, latched: [Row] }`: a part matched on the still keeps its matched row; surplus is never latched; the host drops `latched` when the still changes |
 | `session.settle` | `verdict`, `published`, `candidate`, `hits`, `dirty`, `readings` | `{ publish, candidate, hits, fingerprint }` |
 | `session.completion` | `verdict`, `zoned`, `zone_holds`, `zone_count`, `multi_view`, `view_done`, `views_left`, `done_results`, `ticks_on_view`, `fail_ticks`, `window_frames`, `fail_frames`, `tick_ms`, `await?`, `finish?` | `{ action: "none"|"view"|"finish", result?, view_result?, fail_ticks }` — `await` (the still's view is in await mode) never ends the still; `finish` (the operator pressed Finish) ends it now with the `stop` result; on a multi-view still nothing fails it, surplus included, until it has settled (`ticks_on_view`) |

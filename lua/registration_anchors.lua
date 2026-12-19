@@ -304,7 +304,22 @@ local function pair_quads(exp_corners, det_corners, shift, reverse)
 end
 
 registration_anchors.corners = expected_corners
+-- A quad whose edges run along the frame's axes is an upright box: the
+-- reader draws one round text it cannot tell the turn of, so it says
+-- nothing of which way the part is turned.
+local function square_to_frame(corners)
+    local eps = 1e-6
+    local function near(a, b)
+        return math.abs((a or 0) - (b or 0)) <= eps
+    end
+    return near(corners[1].y, corners[2].y)
+        and near(corners[3].y, corners[4].y)
+        and near(corners[1].x, corners[4].x)
+        and near(corners[2].x, corners[3].x)
+end
+
 registration_anchors.quad = quad_corners
+registration_anchors.square_to_frame = square_to_frame
 registration_anchors.box_quad = box_quad
 registration_anchors.match = match_anchors
 registration_anchors.point_pairs = collect_point_pairs

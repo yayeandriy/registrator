@@ -159,6 +159,83 @@ local function empty_spatial()
     }
 end
 
+-- What a tip's zone is placed and scored by: the tip's own box, the parts
+-- the zone holds and the zone's polygon, all in the tip's frame of reference.
+-- `nil` while the tip is not in the tree.
+local function zone_context(tree, boxes, z, keep, tip_ids)
+    local tip_tree_abs = zone.filter_keep(tree, { z.object_id })
+    if #tip_tree_abs == 0 then
+        return nil
+    end
+    local ox, oy = tip_origin(boxes, z.object_id)
+    local tip_tree = shift_tree(tip_tree_abs, -ox, -oy)
+    local score_keep, score_list = {}, {}
+    for id in pairs(keep) do
+        if not tip_ids[id] then
+            score_keep[id] = true
+            score_list[#score_list + 1] = id
+        end
+    end
+    local pivot, square_tip = { 0.0, 0.0 }, false
+    for _, b in ipairs(boxes) do
+        if tostring(b.id) == tostring(z.object_id) then
+            local ratio = (b.height or 0) > 1e-9 and ((b.width or 0) / b.height) or 0.0
+            pivot = { (b.width or 0) * 0.5, (b.height or 0) * 0.5 }
+            square_tip = ratio >= 0.8 and ratio <= 1.25
+        end
+    end
+    local local_zone = {}
+    for _, p in ipairs(z.points or {}) do
+        local_zone[#local_zone + 1] = { x = (p.x or 0) - ox, y = (p.y or 0) - oy }
+    end
+    return {
+        ox = ox,
+        oy = oy,
+        tip_tree = tip_tree,
+        tip_labels = tree_class_labels(tip_tree),
+        score_list = score_list,
+        val_tree = drop_anchors(shift_tree(zone.filter_keep(tree, score_list), -ox, -oy)),
+        zone_tree = shift_tree(zone.filter_keep(tree, keep), -ox, -oy),
+        marks = member_marks(tree, score_keep, ox, oy),
+        pivot = pivot,
+        square_tip = square_tip,
+        local_zone = local_zone,
+    }
+end
+
+-- The tip's transform in `frame`, turned to the way its parts sit, the zone's
+-- polygon through it and the radius round the tip that holds it. `nil`
+-- while the tip cannot be registered.
+local function place_zone(c, tip, frame, aspect)
+    local t0reg = pcall_reg({ { t = frame.t, detections = { tip } } }, c.tip_tree, aspect)
+    local t0 = t0reg and t0reg.transform
+    if not t0 then
+        return nil
+    end
+    local tcx = (tip.x or 0) + (tip.width or 0) * 0.5
+    local tcy = (tip.y or 0) + (tip.height or 0) * 0.5
+    local radius = 0.0
+    for _, p in ipairs(c.local_zone) do
+        local fx, fy = homography.apply(t0, p.x, p.y)
+        if fx then
+            radius = math.max(radius, math.sqrt((fx - tcx) ^ 2 + (fy - tcy) ^ 2))
+        end
+    end
+    radius = radius * ZONE_DISC_MARGIN
+    local near = zone_candidates(tip, frame.detections, c.tip_labels, function(x, y)
+        return math.sqrt((x - tcx) ^ 2 + (y - tcy) ^ 2) <= radius
+    end)
+    local t1 = settle_zone_turn(t0, c.pivot, c.square_tip, c.marks, near, radius)
+    local frame_poly = {}
+    for _, p in ipairs(c.local_zone) do
+        local fx, fy = homography.apply(t1, p.x, p.y)
+        if fx then
+            frame_poly[#frame_poly + 1] = { x = fx, y = fy }
+        end
+    end
+    return t1, frame_poly, radius
+end
+
 local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
     local boxes = zone.flatten_abs(tree)
     local members = zone.zone_member_ids(boxes, zones)
@@ -166,7 +243,7 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
     for _, z in ipairs(zones) do
         tip_ids[tostring(z.object_id)] = true
     end
-    local parts, zone_transforms, visible_zones = {}, {}, {}
+    local parts, zone_transforms, visible_zones, placed = {}, {}, {}, {}
     local done = as_id_set(opts.completed_zone_ids)
     local assigned_tips = {}
     for zone_i = 1, #zones do
@@ -184,36 +261,28 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
         end
     end
     local aspect = frame_aspect_of(opts)
+    local last = frames and frames[#frames]
     for zone_i, z in ipairs(zones) do
         local keep = as_id_set(members[zone_i])
+        local tip = assigned_tips[zone_i][#(frames or {})]
+        if done[tostring(z.object_id)] and last and tip then
+            -- A zone scored for good is not scored again, but it is still
+            -- placed on the picture.
+            local c = zone_context(tree, boxes, z, keep, tip_ids)
+            local _, poly = nil, nil
+            if c then
+                _, poly = place_zone(c, tip, last, aspect)
+            end
+            if poly and #poly >= 3 and zone.polygon_in_frame(poly) then
+                placed[#placed + 1] = { object_id = tostring(z.object_id), region = poly }
+            end
+        end
         if not done[tostring(z.object_id)] then
-            local tip_tree_abs = zone.filter_keep(tree, { z.object_id })
-            if #tip_tree_abs > 0 then
-                local ox, oy = tip_origin(boxes, z.object_id)
-                local tip_tree = shift_tree(tip_tree_abs, -ox, -oy)
-                local tip_labels = tree_class_labels(tip_tree)
-                local score_keep, score_list = {}, {}
-                for id in pairs(keep) do
-                    if not tip_ids[id] then
-                        score_keep[id] = true
-                        score_list[#score_list + 1] = id
-                    end
-                end
-                local val_tree = drop_anchors(shift_tree(zone.filter_keep(tree, score_list), -ox, -oy))
-                local zone_tree = shift_tree(zone.filter_keep(tree, keep), -ox, -oy)
-                local marks = member_marks(tree, score_keep, ox, oy)
-                local pivot, square_tip = { 0.0, 0.0 }, false
-                for _, b in ipairs(boxes) do
-                    if tostring(b.id) == tostring(z.object_id) then
-                        local ratio = (b.height or 0) > 1e-9 and ((b.width or 0) / b.height) or 0.0
-                        pivot = { (b.width or 0) * 0.5, (b.height or 0) * 0.5 }
-                        square_tip = ratio >= 0.8 and ratio <= 1.25
-                    end
-                end
-                local local_zone = {}
-                for _, p in ipairs(z.points or {}) do
-                    local_zone[#local_zone + 1] = { x = (p.x or 0) - ox, y = (p.y or 0) - oy }
-                end
+            local c = zone_context(tree, boxes, z, keep, tip_ids)
+            if c then
+                local ox, oy, tip_labels = c.ox, c.oy, c.tip_labels
+                local score_list, val_tree, zone_tree = c.score_list, c.val_tree, c.zone_tree
+                local marks, pivot, square_tip = c.marks, c.pivot, c.square_tip
                 local registered_frames, frame_transforms, frame_full = {}, {}, {}
                 local latest_full, region = false, nil
                 local last_frame = math.max(#(frames or {}) - 1, 0)
@@ -224,34 +293,12 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
                         registered_frames[frame_i] = { detections = {} }
                         frame_full[frame_i] = false
                     else
-                        local t0reg = pcall_reg({ { t = frame.t, detections = { tip } } }, tip_tree, aspect)
-                        local t0 = t0reg and t0reg.transform
-                        if not t0 then
+                        local t1, frame_poly, radius = place_zone(c, tip, frame, aspect)
+                        if not t1 then
                             frame_transforms[frame_i] = false
                             registered_frames[frame_i] = { detections = {} }
                             frame_full[frame_i] = false
                         else
-                            local tcx = (tip.x or 0) + (tip.width or 0) * 0.5
-                            local tcy = (tip.y or 0) + (tip.height or 0) * 0.5
-                            local radius = 0.0
-                            for _, p in ipairs(local_zone) do
-                                local fx, fy = homography.apply(t0, p.x, p.y)
-                                if fx then
-                                    radius = math.max(radius, math.sqrt((fx - tcx) ^ 2 + (fy - tcy) ^ 2))
-                                end
-                            end
-                            radius = radius * ZONE_DISC_MARGIN
-                            local near = zone_candidates(tip, frame.detections, tip_labels, function(x, y)
-                                return math.sqrt((x - tcx) ^ 2 + (y - tcy) ^ 2) <= radius
-                            end)
-                            local t1 = settle_zone_turn(t0, pivot, square_tip, marks, near, radius)
-                            local frame_poly = {}
-                            for _, p in ipairs(local_zone) do
-                                local fx, fy = homography.apply(t1, p.x, p.y)
-                                if fx then
-                                    frame_poly[#frame_poly + 1] = { x = fx, y = fy }
-                                end
-                            end
                             local full = #frame_poly >= 3 and zone.polygon_in_frame(frame_poly)
                             if frame_i == last_frame + 1 then
                                 latest_full, region = full, full and frame_poly or nil
@@ -291,6 +338,7 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
                 end
                 local transform = consensus_transform(frame_transforms)
                 if latest_full then
+                    placed[#placed + 1] = { object_id = tostring(z.object_id), region = region }
                     if transform then
                         local abs = shift_origin(transform, ox, oy)
                         zone_transforms[#zone_transforms + 1] = { tostring(z.object_id), abs }
@@ -327,16 +375,16 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
     end
     local anchor_seen = false
     for _, frames_tips in ipairs(assigned_tips) do
-        for _, tip in ipairs(frames_tips) do
+        for _, tip in pairs(frames_tips) do
             if tip then
                 anchor_seen = true
             end
         end
     end
     if #parts == 0 then
-        return empty_spatial(), nil, zone_transforms, visible_zones, anchor_seen
+        return empty_spatial(), nil, zone_transforms, visible_zones, anchor_seen, placed
     end
     local merged = merge_zone_results(parts)
     strip_tip_class_extras(merged, all_tip_labels)
-    return merged, nil, zone_transforms, visible_zones, anchor_seen
+    return merged, nil, zone_transforms, visible_zones, anchor_seen, placed
 end

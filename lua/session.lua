@@ -19,6 +19,9 @@
 --                 readings = { ocr_done, want_spatial, spatial_scored,
 --                              want_presence, presence_scored } }
 --     -> { publish, candidate, hits, fingerprint }
+--   readings_ready { ocr_done, want_spatial, spatial_scored, want_presence,
+--                    presence_scored } -> { ready }
+--     Every engine asked for has finished its tick.
 --   anchor_search { ticks, fail_frames, tick_ms } -> { ticks, missing }
 --   router_completion { ready, any_value, seen, started, fail_ticks,
 --                       fail_frames, tick_ms }
@@ -263,6 +266,13 @@ local function readings_complete(r)
         and (not r.want_spatial or r.spatial_scored == true)
         and (not r.want_presence or r.presence_scored == true)
 end
+
+function session.readings_ready(input)
+    return { ready = readings_complete(input or {}) }
+end
+
+-- How many times alike a verdict, or a zone's parts, must come back to hold.
+session.SETTLE_AGREE = SETTLE_AGREE
 
 -- Show a verdict only when it repeats the last published one, or the
 -- same verdict has come back SETTLE_AGREE times in a row.

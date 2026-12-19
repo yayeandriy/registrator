@@ -10,8 +10,13 @@
 --     A part matched once on the still on camera stays matched: a later
 --     miss, pose fail or unsettled text shows the matched row it had.
 --     Surplus is never latched. Hosts drop `latched` when the still changes.
---   latch   { holds = { ZoneHold }, visible = { Visible }, verdict = Verdict }
---     -> { holds }
+--   latch   { holds = { ZoneHold }, visible = { Visible }, verdict = Verdict,
+--             seen = { [object id] = { fp, hits } }?, agree = n? }
+--     -> { holds, seen }
+--     A visible zone locks once its parts have said the same `agree` times
+--     (default 1), on ticks that saw it: ticks it is out of the frame
+--     neither count nor reset the run. A part still unsettled counts for
+--     nothing.
 --   compose { zone_ids = { "<object id>" } (profile order),
 --             live = Verdict, holds = { ZoneHold }, visible = { Visible } }
 --     -> { verdict = Verdict, zones = { { object_id, matched, total, pending } } }
@@ -57,10 +62,20 @@ local function recount(rows)
     return matched, total, incorrect, missing, extra
 end
 
-local function member_rows(rows, members)
+-- The members' rows; each wears `zone` (its tip's object id) when given, so
+-- a verdict lists the parts that landed in a zone with it.
+local function member_rows(rows, members, zone)
     local out = {}
     for _, r in ipairs(rows or {}) do
         if r.object_id ~= nil and members[r.object_id] then
+            if zone ~= nil then
+                local tagged = {}
+                for k, v in pairs(r) do
+                    tagged[k] = v
+                end
+                tagged.zone = zone
+                r = tagged
+            end
             out[#out + 1] = r
         end
     end
@@ -77,20 +92,53 @@ local function passed(rows)
     return true
 end
 
+-- What a zone's parts said, to tell a repeat of it from a change.
+local function rows_fingerprint(rows)
+    local parts = {}
+    for _, r in ipairs(rows) do
+        parts[#parts + 1] = tostring(r.object_id or r.label) .. "=" .. tostring(r.status)
+    end
+    return table.concat(parts, ",")
+end
+
+local function unsettled(rows)
+    for _, r in ipairs(rows) do
+        if r.status == "pending" then
+            return true
+        end
+    end
+    return false
+end
+
 function zones.latch(input)
     local holds = {}
     for _, h in ipairs(input.holds or {}) do
         holds[#holds + 1] = h
     end
     local already = held_ids(holds)
-    local fresh = {}
+    local seen = {}
+    for id, entry in pairs(input.seen or {}) do
+        seen[id] = entry
+    end
+    local agree = input.agree or 1
+    local live_rows = (input.verdict or {}).rows or {}
+    local ready = {}
     for _, z in ipairs(input.visible or {}) do
         if not already[z.object_id] then
-            fresh[#fresh + 1] = z
+            local rows = member_rows(live_rows, set_of(z.member_ids), z.object_id)
+            if not unsettled(rows) then
+                local fp = rows_fingerprint(rows)
+                local prior = seen[z.object_id]
+                local hits = (prior ~= nil and prior.fp == fp) and prior.hits + 1 or 1
+                seen[z.object_id] = { fp = fp, hits = hits }
+                if hits >= agree then
+                    ready[#ready + 1] = { zone = z, rows = rows }
+                end
+            end
         end
     end
-    if #fresh == 0 then
-        return { holds = holds }
+    if #ready == 0 then
+        return { holds = holds, seen = seen }
     end
     local held_extras = {}
     for _, h in ipairs(holds) do
@@ -100,9 +148,8 @@ function zones.latch(input)
             end
         end
     end
-    local live_rows = (input.verdict or {}).rows or {}
-    for i, z in ipairs(fresh) do
-        local rows = member_rows(live_rows, set_of(z.member_ids))
+    for i, entry in ipairs(ready) do
+        local rows = entry.rows
         -- Surplus belongs to the first zone that sees it, once.
         if i == 1 then
             for _, r in ipairs(live_rows) do
@@ -111,9 +158,9 @@ function zones.latch(input)
                 end
             end
         end
-        holds[#holds + 1] = { object_id = z.object_id, pass = passed(rows), rows = rows }
+        holds[#holds + 1] = { object_id = entry.zone.object_id, pass = passed(rows), rows = rows }
     end
-    return { holds = holds }
+    return { holds = holds, seen = seen }
 end
 
 local function copy(t)
@@ -132,7 +179,7 @@ function zones.compose(input)
         if not held[z.object_id] then
             fresh[#fresh + 1] = z
             for _, id in ipairs(z.member_ids or {}) do
-                members[id] = true
+                members[id] = members[id] or z.object_id
             end
         end
     end
@@ -150,7 +197,9 @@ function zones.compose(input)
         end
         for _, r in ipairs(live.rows or {}) do
             if r.status ~= "extra" and r.object_id ~= nil and members[r.object_id] then
-                rows[#rows + 1] = r
+                local tagged = copy(r)
+                tagged.zone = members[r.object_id]
+                rows[#rows + 1] = tagged
             end
         end
     end
