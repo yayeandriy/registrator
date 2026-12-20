@@ -364,6 +364,9 @@ local function run_zoned_spatial_window(tree, expected, frames, opts, zones)
                                 strip_presence_only_spatial_extras(result, expected)
                                 strip_unlinked_spatial_extras(result, expected, opts.catalog)
                                 strip_tip_class_extras(result, all_tip_labels)
+                                for _, d in ipairs(result.extra_detections or {}) do
+                                    d.zone = tostring(z.object_id)
+                                end
                                 parts[#parts + 1] = result
                                 visible_zones[#visible_zones + 1] = seen_zone
                             end

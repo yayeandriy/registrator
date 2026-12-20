@@ -65,6 +65,25 @@ local extras = verdict.from_spatial({
 t.eq(extras.result, "fail", "surplus fails spatial")
 t.eq(extras.rows[2].status, "extra", "extra row appended")
 
+-- A surplus found in a zone keeps it, one row for each, when merged.
+local zoned = rt(verdict.merge({
+    presence = { result = "pass", matched = 0, total = 0, incorrect = 0, missing = 0, extra = 0,
+        complete = true, no_expectations = true, rows = {} },
+    spatial = verdict.from_spatial({ spatial = {
+        matched = 0, total = 0, extra = 2,
+        objects = {},
+        extra_detections = {
+            { label = "screw", confidence = 0.9, zone = "tip-a" },
+            { label = "screw", confidence = 0.8, zone = "tip-b" },
+        },
+    } }).verdict,
+    ocr_labels = {}, needles = {},
+    ocr = { wants_ocr = false, engine_off = false, backend_ran = false, read_labels = {} },
+})).verdict
+t.eq(#zoned.rows, 2, "both surplus rows stay")
+t.eq(zoned.rows[1].zone, "tip-a", "the first keeps its zone")
+t.eq(zoned.rows[2].zone, "tip-b", "the second keeps its own")
+
 -- Merge: pose failure beats a presence match; OCR extras drop.
 local merged = rt(verdict.merge({
     presence = { result = "pass", matched = 1, total = 1, incorrect = 0, missing = 0, extra = 0,

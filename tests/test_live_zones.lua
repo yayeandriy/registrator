@@ -121,3 +121,24 @@ t.eq(missing(elsewhere), 0, "and filters nothing")
 if not t.summary("live zones") then
     os.exit(1)
 end
+
+-- A Spatial surplus found inside a zone's region wears the zone's tip.
+local with_extra = frame()
+with_extra.detections[#with_extra.detections + 1] =
+    { label = "pin", confidence = 0.9, x = 0.18, y = 0.10, width = 0.04, height = 0.04 }
+local surplus = round(live({
+    expected = expected,
+    frames = { with_extra, with_extra, with_extra },
+    presence = false,
+    spatial = true,
+    frame_aspect = 1,
+    zones = { around_tip },
+}))
+local pins = 0
+for _, d in ipairs(surplus.spatial.extra_detections or {}) do
+    if d.label == "pin" then
+        pins = pins + 1
+        t.eq(d.zone, TIP, "the surplus names the zone it is in")
+    end
+end
+t.eq(pins, 1, "the surplus is listed once")

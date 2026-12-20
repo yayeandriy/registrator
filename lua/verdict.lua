@@ -211,7 +211,7 @@ function verdict.from_spatial(input)
         }
     end
     for _, d in ipairs(v.extra_detections or {}) do
-        rows[#rows + 1] = { label = d.label, status = "extra", confidence = d.confidence }
+        rows[#rows + 1] = { label = d.label, status = "extra", confidence = d.confidence, zone = d.zone }
     end
     return {
         verdict = scored(rows, v.matched or 0, v.total or 0, v.extra or 0),

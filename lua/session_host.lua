@@ -4,7 +4,7 @@
 -- Needs, in scope and in order, every `wrap` module of the `session`
 -- bundle in `bundles.json`; the host concatenates them ahead of this file.
 --
--- Input:  { module = "verdict"|"session"|"zones"|"ocr"|"extras"|"view"|"report"|"populate"|"detect",
+-- Input:  { module = "verdict"|"session"|"zones"|"zone"|"ocr"|"extras"|"view"|"report"|"populate"|"detect",
 --           op = "<name>", args = { ... } }
 --         as JSON text (Rust) or as the table `LuaVM` already decoded (Swift).
 -- Output: the op's result — JSON text for text input, a table otherwise.
@@ -24,6 +24,11 @@ local modules = {
     verdict = verdict,
     session = session,
     zones = session_zones,
+    zone = {
+        hits = function(args)
+            return zone.dispatch({ op = "hits", objects = args.objects, zones = args.zones })
+        end,
+    },
     ocr = ocr_window,
     extras = session_extras,
     view = session_view,

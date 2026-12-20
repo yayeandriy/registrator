@@ -65,6 +65,7 @@ end
 
 -- Surplus rows: when both routines list the same label, keep Spatial's
 -- count (Presence already drops spatial-class leftovers when Spatial runs).
+-- A Spatial surplus keeps the zone it was found in, one row each.
 function lines.merge_extras(rows)
     local by_label, order = {}, {}
     for _, row in ipairs(rows) do
@@ -72,11 +73,12 @@ function lines.merge_extras(rows)
         local bucket = by_label[label]
         if bucket == nil then
             order[#order + 1] = label
-            by_label[label] = { p = 0, s = 0, row = row }
+            by_label[label] = { p = 0, s = 0, row = row, zones = {} }
             bucket = by_label[label]
         end
         if row._spatial then
             bucket.s = bucket.s + 1
+            bucket.zones[#bucket.zones + 1] = row.zone or false
         else
             bucket.p = bucket.p + 1
         end
@@ -89,13 +91,14 @@ function lines.merge_extras(rows)
         local bucket = by_label[label]
         local n = bucket.s > 0 and bucket.s or bucket.p
         extra = extra + n
-        for _ = 1, n do
+        for i = 1, n do
             local row = {}
             for k, v in pairs(bucket.row) do
                 if k ~= "_spatial" then
                     row[k] = v
                 end
             end
+            row.zone = bucket.s > 0 and bucket.zones[i] or nil
             out[#out + 1] = row
         end
     end

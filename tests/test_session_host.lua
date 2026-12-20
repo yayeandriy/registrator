@@ -32,6 +32,17 @@ t.eq(done.action, "finish", "completion over JSON")
 local empty = host(json.encode({ module = "zones", op = "latch", args = { holds = {}, visible = {} } }))
 t.eq(empty:find('"holds":[]', 1, true) ~= nil, true, "empty arrays encode as arrays")
 
+local held = call("zone", "hits", {
+    objects = {
+        { id = "in", boundary = { x = 1, y = 1, width = 2, height = 2 } },
+        { id = "out", boundary = { x = 40, y = 1, width = 2, height = 2 } },
+    },
+    zones = { { object_id = "tip", points = { { x = 0, y = 0 }, { x = 10, y = 0 }, { x = 10, y = 10 }, { x = 0, y = 10 } } } },
+})
+t.eq(#held.hits, 1, "one placement is in the zone")
+t.eq(held.hits[1].id, "in", "the one inside")
+t.eq(held.hits[1].zones[1], "tip", "its tip")
+
 local placed = call("populate", "place", {
     detections = { { label = "pin", confidence = 0.9, x = 0, y = 0, width = 4, height = 4, kind = "yolo" } },
     components = {},
