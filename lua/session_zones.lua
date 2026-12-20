@@ -110,6 +110,11 @@ local function unsettled(rows)
     return false
 end
 
+-- A surplus is told apart by its label and the zone it was found in.
+local function extra_key(row)
+    return tostring(row.label) .. "\0" .. tostring(row.zone or "")
+end
+
 function zones.latch(input)
     local holds = {}
     for _, h in ipairs(input.holds or {}) do
@@ -137,14 +142,11 @@ function zones.latch(input)
             end
         end
     end
-    if #ready == 0 then
-        return { holds = holds, seen = seen }
-    end
     local held_extras = {}
     for _, h in ipairs(holds) do
         for _, r in ipairs(h.rows or {}) do
             if r.status == "extra" then
-                held_extras[r.label] = true
+                held_extras[extra_key(r)] = true
             end
         end
     end
@@ -153,12 +155,29 @@ function zones.latch(input)
         -- Surplus belongs to the first zone that sees it, once.
         if i == 1 then
             for _, r in ipairs(live_rows) do
-                if r.status == "extra" and not held_extras[r.label] then
+                if r.status == "extra" and not held_extras[extra_key(r)] then
                     rows[#rows + 1] = r
                 end
             end
         end
         holds[#holds + 1] = { object_id = entry.zone.object_id, pass = passed(rows), rows = rows }
+        for _, r in ipairs(rows) do
+            if r.status == "extra" then
+                held_extras[extra_key(r)] = true
+            end
+        end
+    end
+    -- With every zone held, a surplus seen later still counts: the last
+    -- hold takes it, once.
+    local zone_count = #(input.zone_ids or {})
+    if zone_count > 0 and #holds >= zone_count then
+        local rows = holds[#holds].rows
+        for _, r in ipairs(live_rows) do
+            if r.status == "extra" and not held_extras[extra_key(r)] then
+                held_extras[extra_key(r)] = true
+                rows[#rows + 1] = r
+            end
+        end
     end
     return { holds = holds, seen = seen }
 end

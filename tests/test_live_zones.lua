@@ -118,10 +118,6 @@ local elsewhere = run({ { object_id = "bbbbbbbb-0000-4000-8000-0000000000ff", po
 t.eq(#elsewhere.visible_zones, 0, "a zone of another view's tip is left out")
 t.eq(missing(elsewhere), 0, "and filters nothing")
 
-if not t.summary("live zones") then
-    os.exit(1)
-end
-
 -- A Spatial surplus found inside a zone's region wears the zone's tip.
 local with_extra = frame()
 with_extra.detections[#with_extra.detections + 1] =
@@ -142,3 +138,34 @@ for _, d in ipairs(surplus.spatial.extra_detections or {}) do
     end
 end
 t.eq(pins, 1, "the surplus is listed once")
+
+-- A profile class outside every zone, beyond the parts placed there, is a
+-- surplus of no zone, listed with Spatial's; it is not judged while a zone is out of view.
+local stray = frame()
+stray.detections[#stray.detections + 1] =
+    { label = "pin", confidence = 0.8, x = 0.50, y = 0.60, width = 0.04, height = 0.04 }
+local function strays(frames, zones)
+    local out = round(live({
+        expected = expected,
+        frames = frames,
+        presence = true,
+        spatial = true,
+        frame_aspect = 1,
+        zones = zones,
+    }))
+    local found = {}
+    for _, d in ipairs(out.spatial and out.spatial.extra_detections or {}) do
+        found[#found + 1] = d
+    end
+    return found
+end
+local loose = strays({ stray, stray, stray }, { around_tip })
+t.eq(#loose, 1, "one surplus outside the zones (the pin placed there is not one)")
+t.eq(loose[1] and loose[1].label, "pin", "named by its class")
+t.eq(loose[1] and loose[1].zone, nil, "of no zone")
+local none_seen = strays({ { t = 0, detections = { stray.detections[3] } } }, { around_tip })
+t.eq(#none_seen, 0, "nothing is judged while the zone is out of view")
+
+if not t.summary("live zones") then
+    os.exit(1)
+end

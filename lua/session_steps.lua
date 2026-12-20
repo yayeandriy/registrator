@@ -271,7 +271,7 @@ function steps.judge(s, run, rules, scored)
         if steps.call(session.readings_ready, readings).ready then
             local latched = steps.call(session_zones.latch, {
                 holds = s.zone_holds, visible = scored.visible_zones or {}, verdict = merged.verdict,
-                seen = s.zone_seen, agree = session.SETTLE_AGREE,
+                seen = s.zone_seen, agree = session.SETTLE_AGREE, zone_ids = run.zone_ids,
             })
             s.zone_holds, s.zone_seen = latched.holds or {}, latched.seen or {}
         end

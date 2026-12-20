@@ -174,6 +174,36 @@ t.eq(#changed.holds, 0, "a different reading starts over")
 t.eq(#zones.latch({ holds = {}, visible = visible, verdict = pending_pin, agree = 1 }).holds, 0,
     "a part still unsettled locks nothing")
 
+-- A surplus is told apart by its label and its zone, and one seen after
+-- every zone is held still counts.
+local with_extra = {
+    rows = {
+        { object_id = "pin", label = "pin", status = "matched" },
+        { label = "nut", status = "extra", zone = "a" },
+        { label = "nut", status = "extra" },
+    },
+}
+local both = zones.latch({ holds = {}, visible = visible, verdict = with_extra, zone_ids = { "a" } }).holds
+t.eq(#both, 1, "the zone locks")
+local nuts = 0
+for _, r in ipairs(both[1].rows) do
+    if r.label == "nut" then
+        nuts = nuts + 1
+    end
+end
+t.eq(nuts, 2, "the same label in another zone is another surplus")
+local late = { rows = { { label = "cap", status = "extra" }, { label = "nut", status = "extra" } } }
+local after = zones.latch({ holds = both, visible = {}, verdict = late, zone_ids = { "a" } }).holds
+local caps, repeats = 0, 0
+for _, r in ipairs(after[1].rows) do
+    caps = caps + (r.label == "cap" and 1 or 0)
+    repeats = repeats + (r.label == "nut" and not r.zone and 1 or 0)
+end
+t.eq(caps, 1, "a surplus seen after every zone is held is kept")
+t.eq(repeats, 1, "and one already held is not kept twice")
+local open_zones = zones.latch({ holds = both, visible = {}, verdict = late, zone_ids = { "a", "b" } }).holds
+t.eq(#open_zones[1].rows, #both[1].rows, "while a zone is open the live verdict carries it")
+
 -- OCR window.
 t.eq(ocr_window.hits("ab-12", "AB12"), true, "punctuation ignored")
 t.eq(ocr_window.hits("", "AB12"), false, "empty label")

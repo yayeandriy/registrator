@@ -84,14 +84,85 @@ local function regions_of(visible_zones)
     return out
 end
 
-local function run_presence(expected, frames, opts, spatial_expected, regions)
-    local latest
+local function latest_detections(frames, opts)
     if opts.presence_overlay then
-        latest = opts.presence_overlay
-    else
-        local last = frames[#frames]
-        latest = detections_as_presence(last and last.detections)
+        return opts.presence_overlay
     end
+    local last = frames[#frames]
+    return detections_as_presence(last and last.detections)
+end
+
+-- How many parts of each class the view places outside every zone: they
+-- are not scored in a zoned run, so a detection outside the zones may be
+-- one of them rather than a surplus.
+local function unzoned_class_counts(expected, zones)
+    local zoned = {}
+    for _, ids in ipairs(zone.zone_member_ids(zone.flatten_abs(expected), zones)) do
+        for _, id in ipairs(ids) do
+            zoned[tostring(id)] = true
+        end
+    end
+    local counts = {}
+    local function walk(nodes)
+        for _, o in ipairs(nodes or {}) do
+            if not zoned[tostring(o.id or "")] then
+                for _, c in ipairs(o.yolo_classes or {}) do
+                    local key = class_match.key(c)
+                    counts[key] = (counts[key] or 0) + 1
+                end
+            end
+            walk(o.children)
+        end
+    end
+    walk(expected)
+    return counts
+end
+
+-- With every zone seen whole, a profile class found outside all of them,
+-- beyond the parts the view places there, is a surplus that belongs to no
+-- zone, listed with Spatial's: a zoned run reads no Presence. While a zone is out of view its parts cannot be told from a stray
+-- one, so nothing is judged.
+local function outside_zone_extras(expected, frames, opts, regions)
+    if #opts.zones == 0 or #regions < #opts.zones then
+        return {}
+    end
+    local latest = latest_detections(frames, opts)
+    local inside = {}
+    for _, d in ipairs(zone.inside_regions(regions, latest)) do
+        inside[d] = true
+    end
+    local result = { extra_detections = {} }
+    for _, d in ipairs(latest) do
+        if not inside[d] and not tostring(d.kind or "yolo"):find("^ocr") then
+            result.extra_detections[#result.extra_detections + 1] = d
+        end
+    end
+    strip_unlinked_presence_extras(result, expected, opts.catalog)
+    table.sort(result.extra_detections, function(a, b)
+        return (a.confidence or 0) > (b.confidence or 0)
+    end)
+    local room = unzoned_class_counts(expected, opts.zones)
+    local out = {}
+    for _, d in ipairs(result.extra_detections) do
+        local key = class_match.key(d.label)
+        if (room[key] or 0) > 0 then
+            room[key] = room[key] - 1
+        else
+            out[#out + 1] = d
+        end
+    end
+    return out
+end
+
+local function add_extras(result, extras)
+    for _, d in ipairs(extras) do
+        result.extra_detections[#result.extra_detections + 1] = d
+    end
+    result.extra = #result.extra_detections
+end
+
+local function run_presence(expected, frames, opts, spatial_expected, regions)
+    local latest = latest_detections(frames, opts)
     if #opts.zones > 0 then
         latest = zone.inside_regions(regions, latest)
     end
@@ -202,6 +273,10 @@ local function run_live_inspect(input)
         presence = run_presence(expected, frames, opts, spatial_expected, regions_of(visible_zones))
     end
     presence, spatial = complex.demote(expected, presence, spatial)
+    local outside = outside_zone_extras(expected, frames, opts, regions_of(zone_regions))
+    if spatial and #outside > 0 then
+        add_extras(spatial, outside)
+    end
     return {
         presence = presence,
         spatial = spatial,
