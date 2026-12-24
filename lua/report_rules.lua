@@ -7,11 +7,6 @@
 
 local rules = {}
 
-local function trim(s)
-    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-rules.trim = trim
-
 function rules.lower(s)
     return tostring(s or ""):lower()
 end
@@ -26,7 +21,7 @@ function rules.hits(label, needle)
 end
 
 function rules.class_key(s)
-    return (trim(s):lower():gsub(" ", "_"))
+    return class_match.key(tostring(s or ""))
 end
 
 function rules.classes_of(o)
@@ -45,12 +40,7 @@ end
 
 -- A part the view must not hold (a Presence count of 0).
 function rules.absent(o)
-    for _, r in ipairs(o.routines or {}) do
-        if r == "absence_validate" then
-            return true
-        end
-    end
-    return false
+    return routines.has(o, routines.ABSENCE)
 end
 
 function rules.flatten(nodes, out)
@@ -71,7 +61,7 @@ end
 function rules.compact_label(raw)
     local lines = {}
     for line in (tostring(raw or "") .. "\n"):gmatch("([^\r\n]*)[\r\n]") do
-        local t = trim(line)
+        local t = text.trim(line)
         if t ~= "" then
             lines[#lines + 1] = t
         end
@@ -103,7 +93,7 @@ end
 
 -- A scored hit whose class is neither this component's class nor its name.
 function rules.is_wrong_object(name, classes, hit)
-    local h = trim(hit)
+    local h = text.trim(hit)
     if hit == nil or h == "" then
         return false
     end
@@ -164,7 +154,7 @@ function rules.loose_suppressed(d, objects, loose)
     local named = rules.class_key(d.matched_label or d.label)
     for _, o in ipairs(loose) do
         local classes = class_set(o)
-        local name = trim(o.name):lower()
+        local name = text.trim(o.name):lower()
         local hit = classes[label] or classes[named]
             or (name ~= "" and (rules.lower(d.label) == name
                 or (d.matched_label ~= nil and rules.lower(d.matched_label) == name)))
@@ -204,7 +194,7 @@ end
 function rules.pick_seen(expected, matched_needles, foreign_needles, labels)
     local expected_len = #rules.alnum(expected)
     for _, label in ipairs(labels or {}) do
-        local trimmed = trim(label)
+        local trimmed = text.trim(label)
         if trimmed ~= "" and not hits_any(label, matched_needles) and not hits_any(label, foreign_needles)
             and not rules.hits(label, expected) then
             local norm = rules.alnum(label)
@@ -265,7 +255,7 @@ function rules.same_failure(e, bucket, name, matched_label, confidence)
     if e.bucket ~= bucket or rules.lower(e.name) ~= rules.lower(name) then
         return false
     end
-    local a, b = trim(e.matched_label), trim(matched_label)
+    local a, b = text.trim(e.matched_label), text.trim(matched_label)
     if a == "" or a:lower() ~= b:lower() then
         return false
     end
@@ -275,23 +265,13 @@ function rules.same_failure(e, bucket, name, matched_label, confidence)
     return true
 end
 
-function rules.copy(e)
-    local c = {}
-    for k, v in pairs(e) do
-        c[k] = v
-    end
-    return c
-end
-
 -- Keep `e`, but take `other`'s hit when it is the more confident one.
 function rules.preferring_hit(e, other)
     local take = other.confidence ~= nil and (e.confidence == nil or other.confidence > e.confidence)
     if not take then
         return e
     end
-    local c = rules.copy(e)
-    c.confidence, c.matched_label = other.confidence, other.matched_label
-    return c
+    return tables.copy(e, { confidence = other.confidence, matched_label = other.matched_label })
 end
 
 -- Stable, case-insensitive by name; `rank` (optional) sorts first.

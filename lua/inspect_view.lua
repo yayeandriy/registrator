@@ -1,12 +1,12 @@
 -- Live inspect: settle which ProfileView to score, then scope placements.
 --
--- Identity is class_id, else (model, label), else trimmed lowercase label.
--- Needs `tables` and `class_match` (bundle `inspect_view`).
+-- Identity is class_id, else (model, label), else the `class_match.key` label.
+-- Needs `text`, `tables`, `routines`, `class_match` and `object_tree`
+-- (bundle `inspect_view`).
 --
 -- Input: { op, objects, detections, latched, completed, kind, class_id,
 --          vision_model_id, view_class_ids, view_models, catalog }
--- ops: settle | scope | keep_detection | filter_detections |
---      unique_anchor_classes | collect_anchors | view_model_ids | view_class_ids
+-- ops: settle | scope | filter_detections | collect_anchors
 
 local NIL_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -19,7 +19,7 @@ local function is_nil_id(id)
 end
 
 local function normalize_class(label)
-    return tostring(label or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
+    return class_match.key(tostring(label or ""))
 end
 
 local function class_identity(class_id, model_id, label)
@@ -81,17 +81,8 @@ local function anchor_class_keys(object)
     return keys
 end
 
-local function runs(o, routine)
-    for _, r in ipairs(o.routines or {}) do
-        if r == routine then
-            return true
-        end
-    end
-    return false
-end
-
 local function presence_only(o)
-    return runs(o, "presence_validate") and not runs(o, "spatial_validate")
+    return routines.has(o, routines.PRESENCE) and not routines.has(o, routines.SPATIAL)
 end
 
 -- The placements that tell views apart: each view's anchors, or every
@@ -99,17 +90,13 @@ end
 -- part the view must not hold neither tells it apart nor stops the others.
 local function view_tips(objects)
     local open, all = {}, {}
-    local function walk(nodes)
-        for _, o in ipairs(nodes or {}) do
-            local vid = tostring(o.profile_view_id or NIL_ID)
-            if not runs(o, "absence_validate") then
-                all[#all + 1] = o
-                open[vid] = open[vid] ~= false and not o.is_anchor and presence_only(o)
-            end
-            walk(o.children)
+    object_tree.walk(objects, function(o)
+        local vid = tostring(o.profile_view_id or NIL_ID)
+        if not routines.has(o, routines.ABSENCE) then
+            all[#all + 1] = o
+            open[vid] = open[vid] ~= false and not o.is_anchor and presence_only(o)
         end
-    end
-    walk(objects)
+    end)
     local tips = {}
     for _, o in ipairs(all) do
         if o.is_anchor or (not is_nil_id(o.profile_view_id) and open[tostring(o.profile_view_id)]) then
@@ -131,35 +118,23 @@ local function collect_anchors_excluding(objects, completed)
     local done, out = completed_set(completed), {}
     for _, object in ipairs(view_tips(objects)) do
         if not done[tostring(object.profile_view_id or NIL_ID)] then
-            local row = tables.copy(object)
-            row.children = {}
-            out[#out + 1] = row
+            out[#out + 1] = tables.copy(object, { children = {} })
         end
     end
     return out
 end
 
-local function walk_view_ids(objects, ids)
-    for _, object in ipairs(objects or {}) do
-        if not is_nil_id(object.profile_view_id) then
-            ids[tostring(object.profile_view_id)] = true
-        end
-        walk_view_ids(object.children, ids)
-    end
-end
-
-local function id_list(set)
-    local list = {}
-    for id in pairs(set) do
-        list[#list + 1] = id
-    end
-    return list
-end
-
+-- The view ids in placement order, and as a set.
 local function placement_view_ids(objects)
-    local ids = {}
-    walk_view_ids(objects, ids)
-    return id_list(ids), ids
+    local ids, list = {}, {}
+    object_tree.walk(objects, function(o)
+        local id = tostring(o.profile_view_id or "")
+        if not is_nil_id(o.profile_view_id) and not ids[id] then
+            ids[id] = true
+            list[#list + 1] = id
+        end
+    end)
+    return list, ids
 end
 
 local function completed_tip_keys(tips, completed, keys)
@@ -252,7 +227,7 @@ local function filter_view(objects, vid)
 end
 
 local function scope(objects, detections, latched, completed_list)
-    local list = select(1, placement_view_ids(objects))
+    local list = placement_view_ids(objects)
     if #list == 0 then
         return { objects = objects, awaiting_view = false }
     end
@@ -285,8 +260,7 @@ local function keeper(view_class_ids, view_models)
         if not has_classes and not has_models then
             return true
         end
-        kind = normalize_class(kind)
-        if kind == "ocr" or kind:sub(1, 4) == "ocr:" then
+        if text.is_ocr(kind) then
             return true
         end
         if not is_nil_id(class_id) and has_classes then
@@ -296,48 +270,29 @@ local function keeper(view_class_ids, view_models)
     end
 end
 
-local function unique_view_anchor_classes(objects)
-    local tips, counts, map = view_tips(objects), {}, {}
-    for _, object in ipairs(tips) do
-        for _, key in ipairs(anchor_class_keys(object)) do
-            counts[key] = (counts[key] or 0) + 1
-        end
-    end
-    for _, object in ipairs(tips) do
-        if not is_nil_id(object.profile_view_id) then
-            for _, key in ipairs(anchor_class_keys(object)) do
-                if counts[key] == 1 then
-                    map[key] = tostring(object.profile_view_id)
-                end
-            end
-        end
-    end
-    return map
-end
-
 local function walk_model_ids(objects, ids)
-    for _, object in ipairs(objects or {}) do
-        for _, r in ipairs(object.yolo_class_refs or {}) do
+    object_tree.walk(objects, function(o)
+        for _, r in ipairs(o.yolo_class_refs or {}) do
             if not is_nil_id(r.vision_model_id) then
-                ids[tostring(r.vision_model_id)] = true
+                ids[#ids + 1] = tostring(r.vision_model_id)
             end
         end
-        if not is_nil_id(object.vision_model_id) then
-            ids[tostring(object.vision_model_id)] = true
+        if not is_nil_id(o.vision_model_id) then
+            ids[#ids + 1] = tostring(o.vision_model_id)
         end
-        walk_model_ids(object.children, ids)
-    end
+    end)
+    return ids
 end
 
 local function walk_class_ids(objects, ids)
-    for _, object in ipairs(objects or {}) do
-        for _, r in ipairs(object.yolo_class_refs or {}) do
+    object_tree.walk(objects, function(o)
+        for _, r in ipairs(o.yolo_class_refs or {}) do
             if not is_nil_id(r.class_id) then
-                ids[tostring(r.class_id)] = true
+                ids[#ids + 1] = tostring(r.class_id)
             end
         end
-        walk_class_ids(object.children, ids)
-    end
+    end)
+    return ids
 end
 
 -- A catalog class by `class_match` identity: class id, else model and label,
@@ -357,10 +312,7 @@ end
 local function filter_detections(input)
     local class_ids, model_ids = input.view_class_ids, input.view_models
     if class_ids == nil and model_ids == nil then
-        local c, m = {}, {}
-        walk_class_ids(input.objects, c)
-        walk_model_ids(input.objects, m)
-        class_ids, model_ids = id_list(c), id_list(m)
+        class_ids, model_ids = walk_class_ids(input.objects, {}), walk_model_ids(input.objects, {})
     end
     local keep_fn = keeper(class_ids, model_ids)
     local keep = {}
@@ -376,23 +328,10 @@ local function inspect_view(input)
     local objects = input.objects or {}
     if op == "settle" then
         return { view_id = settle(objects, input.detections, input.latched, input.completed) }
-    elseif op == "keep_detection" then
-        local keep = keeper(input.view_class_ids, input.view_models)
-        return { keep = keep(input.kind, input.class_id, input.vision_model_id) }
     elseif op == "filter_detections" then
         return filter_detections(input)
-    elseif op == "unique_anchor_classes" then
-        return { map = unique_view_anchor_classes(objects) }
     elseif op == "collect_anchors" then
         return { objects = collect_anchors_excluding(objects, input.completed) }
-    elseif op == "view_model_ids" then
-        local ids = {}
-        walk_model_ids(objects, ids)
-        return { ids = id_list(ids) }
-    elseif op == "view_class_ids" then
-        local ids = {}
-        walk_class_ids(objects, ids)
-        return { ids = id_list(ids) }
     end
     return scope(objects, input.detections, input.latched, input.completed)
 end

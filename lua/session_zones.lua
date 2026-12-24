@@ -24,6 +24,8 @@
 -- ZoneHold = { object_id, pass, rows = { Row } }
 -- Visible  = { object_id, member_ids = { "<object id>" } }
 -- Verdict / Row: see `verdict.lua`.
+--
+-- Needs `tables` and `verdict`.
 
 local zones = {}
 
@@ -43,23 +45,23 @@ local function held_ids(holds)
     return s
 end
 
-local function recount(rows)
-    local matched, total, incorrect, missing, extra = 0, 0, 0, 0, 0
+-- `pending` is every row neither matched, missing, extra nor incorrect.
+local function tally(rows)
+    local n = { matched = 0, total = 0, extra = 0, pending = 0 }
+    n.incorrect, n.missing = verdict.counts(rows)
     for _, r in ipairs(rows) do
         if r.status == "extra" then
-            extra = extra + 1
+            n.extra = n.extra + 1
         else
-            total = total + 1
+            n.total = n.total + 1
             if r.status == "matched" then
-                matched = matched + 1
-            elseif r.status == "missing" then
-                missing = missing + 1
-            else
-                incorrect = incorrect + 1
+                n.matched = n.matched + 1
+            elseif r.status ~= "missing" and not verdict.INCORRECT[r.status] then
+                n.pending = n.pending + 1
             end
         end
     end
-    return matched, total, incorrect, missing, extra
+    return n
 end
 
 -- The members' rows; each wears `zone` (its tip's object id) when given, so
@@ -68,15 +70,7 @@ local function member_rows(rows, members, zone)
     local out = {}
     for _, r in ipairs(rows or {}) do
         if r.object_id ~= nil and members[r.object_id] then
-            if zone ~= nil then
-                local tagged = {}
-                for k, v in pairs(r) do
-                    tagged[k] = v
-                end
-                tagged.zone = zone
-                r = tagged
-            end
-            out[#out + 1] = r
+            out[#out + 1] = zone ~= nil and tables.copy(r, { zone = zone }) or r
         end
     end
     return out
@@ -116,15 +110,9 @@ local function extra_key(row)
 end
 
 function zones.latch(input)
-    local holds = {}
-    for _, h in ipairs(input.holds or {}) do
-        holds[#holds + 1] = h
-    end
+    local holds = tables.copy(input.holds)
     local already = held_ids(holds)
-    local seen = {}
-    for id, entry in pairs(input.seen or {}) do
-        seen[id] = entry
-    end
+    local seen = tables.copy(input.seen)
     local agree = input.agree or 1
     local live_rows = (input.verdict or {}).rows or {}
     local ready = {}
@@ -182,14 +170,6 @@ function zones.latch(input)
     return { holds = holds, seen = seen }
 end
 
-local function copy(t)
-    local out = {}
-    for k, v in pairs(t or {}) do
-        out[k] = v
-    end
-    return out
-end
-
 function zones.compose(input)
     local holds, live = input.holds or {}, input.live or {}
     local held = held_ids(holds)
@@ -216,23 +196,23 @@ function zones.compose(input)
         end
         for _, r in ipairs(live.rows or {}) do
             if r.status ~= "extra" and r.object_id ~= nil and members[r.object_id] then
-                local tagged = copy(r)
-                tagged.zone = members[r.object_id]
-                rows[#rows + 1] = tagged
+                rows[#rows + 1] = tables.copy(r, { zone = members[r.object_id] })
             end
         end
     end
-    local matched, total, incorrect, missing, extra = recount(rows)
+    local n = tally(rows)
     local zone_ids = input.zone_ids or {}
     local n_held = 0
     for _ in pairs(held) do
         n_held = n_held + 1
     end
     local all_held = #zone_ids > 0 and n_held >= #zone_ids
-    local pass = all_held and extra == 0 and incorrect == 0 and missing == 0 and matched == total
-    local out = copy(live)
+    -- A part still unsettled reads as incorrect until its zone locks.
+    local incorrect = n.incorrect + n.pending
+    local pass = all_held and n.extra == 0 and incorrect == 0 and n.missing == 0 and n.matched == n.total
+    local out = tables.copy(live)
     out.rows = rows
-    out.matched, out.total, out.incorrect, out.missing, out.extra = matched, total, incorrect, missing, extra
+    out.matched, out.total, out.incorrect, out.missing, out.extra = n.matched, n.total, incorrect, n.missing, n.extra
     out.complete = pass
     out.no_expectations = false
     out.awaiting_anchor = false
@@ -248,18 +228,20 @@ function zones.compose(input)
     local chips = {}
     for _, id in ipairs(zone_ids) do
         local chip = { object_id = id, matched = 0, total = 0, pending = true }
+        local function count(found)
+            local c = tally(found)
+            chip.matched, chip.total, chip.pending = c.matched, c.total, false
+        end
         for _, h in ipairs(holds) do
             if h.object_id == id then
-                chip.matched, chip.total = recount(h.rows or {})
-                chip.pending = false
+                count(h.rows or {})
                 break
             end
         end
         if chip.pending then
             for _, z in ipairs(input.visible or {}) do
                 if z.object_id == id then
-                    chip.matched, chip.total = recount(member_rows(live.rows, set_of(z.member_ids)))
-                    chip.pending = false
+                    count(member_rows(live.rows, set_of(z.member_ids)))
                 end
             end
         end
@@ -267,13 +249,6 @@ function zones.compose(input)
     end
     return { verdict = out, zones = chips }
 end
-
-local INCORRECT = {
-    mispositioned = true,
-    misrotated = true,
-    mispositioned_misrotated = true,
-    mismatched = true,
-}
 
 local function row_key(r)
     if r.object_id ~= nil and r.object_id ~= "" then
@@ -283,32 +258,18 @@ local function row_key(r)
 end
 
 local function latched_verdict(v, rows)
-    local matched, total, incorrect, missing, pending = 0, 0, 0, 0, 0
-    for _, r in ipairs(rows) do
-        if r.status ~= "extra" then
-            total = total + 1
-            if r.status == "matched" then
-                matched = matched + 1
-            elseif r.status == "missing" then
-                missing = missing + 1
-            elseif INCORRECT[r.status] then
-                incorrect = incorrect + 1
-            else
-                pending = pending + 1
-            end
-        end
-    end
-    local out = copy(v)
+    local n = tally(rows)
     local extra = v.extra or 0
-    out.rows = rows
-    out.matched, out.total, out.incorrect, out.missing = matched, total, incorrect, missing
+    local out = tables.copy(v, {
+        rows = rows, matched = n.matched, total = n.total, incorrect = n.incorrect, missing = n.missing,
+    })
     if v.no_expectations then
         return out
     end
-    out.complete = matched == total and extra == 0 and incorrect == 0
+    out.complete = n.matched == n.total and extra == 0 and n.incorrect == 0
     if out.complete then
         out.result = "pass"
-    elseif pending > 0 and incorrect == 0 and missing == 0 and extra == 0 then
+    elseif n.pending > 0 and n.incorrect == 0 and n.missing == 0 and extra == 0 then
         out.result = "pending"
     else
         out.result = "fail"

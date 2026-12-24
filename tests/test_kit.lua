@@ -1,7 +1,7 @@
 -- kit.lua: profile placements + components + classes → live scoring inputs.
 
 local script_dir = (arg[0]):match("(.*/)") or "./"
-local kit = dofile(script_dir .. "../lua/kit.lua")
+local kit = dofile(script_dir .. "compose.lua").load("kit")
 local json = dofile(script_dir .. "../lua/json.lua")
 local t = dofile(script_dir .. "asserts.lua")
 

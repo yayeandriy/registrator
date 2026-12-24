@@ -23,27 +23,12 @@
 --        label key (`class_match.key`: case, outer space and
 --        space-vs-underscore ignored), 0 when none.
 
--- Needs `boxes`, `class_match`.
+-- Needs `text`, `boxes` and `class_match`.
 
 local detect = {}
 
-local function is_text(box)
-    local kind = string.lower(tostring(box.kind or ""))
-    return kind == "ocr" or kind:sub(1, 4) == "ocr:"
-end
-
 local function bounds(box)
-    local corners = box.corners
-    if type(corners) == "table" and #corners >= 4 then
-        local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
-        for i = 1, 4 do
-            local p = corners[i]
-            x1, y1 = math.min(x1, p.x), math.min(y1, p.y)
-            x2, y2 = math.max(x2, p.x), math.max(y2, p.y)
-        end
-        return { x = x1, y = y1, width = x2 - x1, height = y2 - y1 }
-    end
-    return {
+    return boxes.quad_bounds(box.corners) or {
         x = box.x or 0,
         y = box.y or 0,
         width = math.max(box.width or 0, 0),
@@ -62,36 +47,21 @@ local function nested_smaller(parent, child)
 end
 
 function detect.collapse(input)
-    local found = input.boxes or {}
     local threshold = tonumber(input.iou) or 0.45
-    local keep, order = {}, {}
-    for i, box in ipairs(found) do
-        keep[i] = is_text(box)
+    local keep, candidates = {}, {}
+    for i, box in ipairs(input.boxes or {}) do
+        keep[i] = text.is_ocr(box.kind)
         if not keep[i] then
-            order[#order + 1] = i
+            local b = bounds(box)
+            b.i, b.confidence = i, box.confidence
+            candidates[#candidates + 1] = b
         end
     end
-    table.sort(order, function(a, b)
-        local ca, cb = found[a].confidence or 0, found[b].confidence or 0
-        if ca ~= cb then
-            return ca > cb
-        end
-        return a < b
+    local kept = boxes.nms(candidates, function(k, b)
+        return boxes.iou(k, b) > threshold and not nested_smaller(k, b)
     end)
-    local kept = {}
-    for _, i in ipairs(order) do
-        local box = bounds(found[i])
-        local dropped = false
-        for _, k in ipairs(kept) do
-            if boxes.iou(k, box) > threshold and not nested_smaller(k, box) then
-                dropped = true
-                break
-            end
-        end
-        if not dropped then
-            keep[i] = true
-            kept[#kept + 1] = box
-        end
+    for _, b in ipairs(kept) do
+        keep[b.i] = true
     end
     return { keep = keep }
 end

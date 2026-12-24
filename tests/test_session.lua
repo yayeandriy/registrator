@@ -1,11 +1,10 @@
 -- Exercises `session.lua`, `session_zones.lua` and `ocr_window.lua`.
 
 local script_dir = (arg[0]):match("(.*/)")
-local session = dofile(script_dir .. "../lua/session.lua")
-local zones = dofile(script_dir .. "../lua/session_zones.lua")
-normalisator = dofile(script_dir .. "../lua/normalisator.lua")
-matcher = dofile(script_dir .. "../lua/matcher.lua")
-local ocr_window = dofile(script_dir .. "../lua/ocr_window.lua")
+local compose = dofile(script_dir .. "compose.lua")
+compose.modules("text", "tables", "routines", "normalisator", "matcher", "ocr_window", "verdict_lines", "verdict")
+local session = compose.modules("session")
+local zones = compose.modules("session_zones")
 local t = dofile(script_dir .. "asserts.lua")
 
 -- Phone frames become desktop ticks of the same length, never under two.

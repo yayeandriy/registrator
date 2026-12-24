@@ -26,17 +26,10 @@
 --   best wrapper box fails to hold. Lack = { label, kind = "class"|"text",
 --   why = "unseen"|"outside" }; `outside` is seen, but not in a wrapper.
 
+-- Needs `text`, `tables`, `class_match` and `expected`.
+
 -- Share of an inner box's area that must lie within the wrapper box.
 local INSIDE = 0.6
-
-local function is_ocr(d)
-    local k = d.kind
-    if type(k) ~= "string" then
-        return false
-    end
-    k = k:lower()
-    return k == "ocr" or k:sub(1, 4) == "ocr:"
-end
 
 local function num(v)
     if type(v) == "number" then
@@ -61,15 +54,11 @@ local function inside_share(inner, outer)
 end
 
 local function text_hit(d, needle)
-    if not is_ocr(d) then
-        return false
-    end
-    local ok, r = pcall(matcher, { hay = tostring(d.label or ""), needle = needle })
-    return ok and type(r) == "table" and r.matched == true
+    return text.is_ocr(d.kind) and expected.text_hits(tostring(d.label or ""), needle)
 end
 
 local function class_hit(d, ref)
-    return not is_ocr(d) and class_match.match(d, ref)
+    return not text.is_ocr(d.kind) and class_match.match(d, ref)
 end
 
 local function hits(d, need)
@@ -157,12 +146,7 @@ local function part_class(id)
 end
 
 local function tagged(d, id)
-    local c = {}
-    for k, v in pairs(d) do
-        c[k] = v
-    end
-    c.class_id = part_class(id)
-    return c
+    return tables.copy(d, { class_id = part_class(id) })
 end
 
 local function detections(expected, dets)
@@ -182,7 +166,7 @@ local function detections(expected, dets)
                         holds[i][#holds[i] + 1] = o.id
                     end
                     for j in pairs(taken) do
-                        drop[j] = drop[j] or not is_ocr(dets[j])
+                        drop[j] = drop[j] or not text.is_ocr(dets[j].kind)
                     end
                 elseif #inners(o) > 0 then
                     drop[i] = true
@@ -255,13 +239,10 @@ local function lacks(expected, dets)
     return out
 end
 
-local function expected(objects)
+local function wrapped_tree(objects)
     local out = {}
     for i, o in ipairs(objects or {}) do
-        local c = {}
-        for k, v in pairs(o) do
-            c[k] = v
-        end
+        local c = tables.copy(o)
         if wrapped(o) then
             local w = o.wrapper
             if w.text then
@@ -275,19 +256,18 @@ local function expected(objects)
             end
         end
         if type(o.children) == "table" then
-            c.children = expected(o.children)
+            c.children = wrapped_tree(o.children)
         end
         out[i] = c
     end
     return out
 end
 
-
 return {
     INSIDE = INSIDE,
     part_class = part_class,
     detections = detections,
-    expected = expected,
+    expected = wrapped_tree,
     lacks = lacks,
 }
 

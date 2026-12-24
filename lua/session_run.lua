@@ -5,7 +5,8 @@
 --     -> { state, window, done, score? }
 --   session.tick  { state, run, rules, scored } -> { state, snapshot }
 --   session.finish    { state, run, rules } -> { state, snapshot }  (operator Finish)
---   session.stop_run  { state, run }        -> { state, snapshot }  (operator Stop)
+--   session.stop_run  { state, run }        -> { state, snapshot }  (operator Stop,
+--                     `session.run_stop` on the run as it stands)
 --   session.rescan_run { state, run }       -> { state, snapshot, forget? }
 --   session.reopen_run { state, run }       -> { state, snapshot }  (Rescan)
 --
@@ -20,12 +21,14 @@
 -- settle, completion. `t` is seconds since the run began.
 --
 -- run   = { needles, zone_ids, views = { { id, await } }, presence, spatial,
---           objects = { { id, routines } } }
+--           objects = { { id, routines, group?, wrapper? } } }
 -- rules = { window, miss_hold, view_dwell, next_view, anchor_timeout,
 --           finish, text_reads = "frame"|"window"|"view" }
 -- snapshot = { phase, verdict?, view_id?, views_done = { { view_id, result,
---              verdict?, took? } }, result?, took?, finishable, rescannable,
---              reopenable }
+--              verdict?, took? } }, result?, standing?, took?, finishable,
+--              rescannable, reopenable, marks }
+-- `marks` colour the reads of the last `reads` tick (`verdict_lines.marks`).
+-- `standing` is the result a run kept now is kept with (`session.standing`).
 -- phase = "reading"|"awaiting_view"|"next_view"|"searching_anchor"|
 --         "anchor_missing"|"scored"
 --
@@ -85,7 +88,7 @@ end
 local function read_facts(reads, text_read)
     local facts = { ocr_ticked = text_read == true, read_labels = {}, ocr_labels = {} }
     for _, read in ipairs(reads) do
-        if read.kind == "ocr" then
+        if text.is_ocr(read.kind) then
             facts.ocr_ticked = true
             facts.ocr_labels[#facts.ocr_labels + 1] = read.label
         end
@@ -116,7 +119,11 @@ function run_ops.reads(input)
     local reads = input.reads or {}
     local facts = read_facts(reads, input.text_read)
     s.facts = facts
-    w.frames[#w.frames + 1] = { t = t, detections = session_steps.copy(reads) }
+    s.reads = {}
+    for i, read in ipairs(reads) do
+        s.reads[i] = { kind = read.kind, label = read.label }
+    end
+    w.frames[#w.frames + 1] = { t = t, detections = tables.deep(reads) }
     while #w.frames > (rules.window or 1) do
         table.remove(w.frames, 1)
     end
@@ -178,7 +185,7 @@ local function track_view(s, scored)
     elseif not scored.awaiting_view then
         s.view_ticks = s.view_ticks + 1
     end
-    local id = scored.view_id and session_steps.trim(scored.view_id) or ""
+    local id = scored.view_id and text.trim(scored.view_id) or ""
     if id ~= "" then
         s.latched_view = id
     elseif scored.awaiting_view then
@@ -215,20 +222,17 @@ end
 function run_ops.finish(input)
     local s, run, rules = input.state or fresh(), input.run or {}, input.rules or {}
     if session_steps.snapshot(s, run).finishable and s.verdict ~= nil then
-        session_steps.complete(s, run, rules, session_steps.copy(s.verdict), s.latched_view, true)
+        session_steps.complete(s, run, rules, tables.deep(s.verdict), s.latched_view, true)
     end
     return answer(s, run)
 end
 
 -- The operator's Stop: the run ends now, passing only on a complete pass.
--- A run opened again that has not seen a view yet ends on the kept views.
 function run_ops.stop_run(input)
     local s, run = input.state or fresh(), input.run or {}
-    if s.result == nil and s.reopened then
-        s.result = session.overall({ view_results = ids(s.views_done, "result") }).result
+    if s.result == nil then
+        s.result = session.run_stop(session_steps.run_facts(s, run)).result
         s.reopened = nil
-    elseif s.result == nil then
-        s.result = session.stop({ verdict = session_steps.copy(s.verdict) }).result
     end
     return answer(s, run)
 end

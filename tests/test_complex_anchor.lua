@@ -8,15 +8,14 @@ local compose = dofile(script_dir .. "compose.lua")
 local root = script_dir .. "../"
 local live = compose.load("live")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(root .. "lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 
 local MODEL = "2353bf0c-1d76-4d4d-a6ee-aa7287d725c0"
 local SQUARE = { class_id = "sq", label = "square", vision_model_id = MODEL }
 local PIN = { class_id = "pin", label = "pin", vision_model_id = MODEL }
 
-local function round(v)
-    return json.decode(json.encode(v))
-end
+local round = h.wire
 
 local function placement(id, x, size, fields)
     local o = {

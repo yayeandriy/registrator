@@ -2,7 +2,7 @@
 -- detection each anchor binds, and the point pairs the fit uses (see
 -- that file's header for the corner-order contract).
 --
--- Needs `class_match`, `expected` and `pose`.
+-- Needs `tables`, `class_match`, `expected` and `pose`.
 
 local registration_anchors = {}
 
@@ -12,6 +12,34 @@ local registration_anchors = {}
 -- these by index (see `single_quad_similarity`). Reduces to the
 -- object's plain axis-aligned corners whenever `rotation` is `0.0` (every
 -- admin-drawn object today).
+-- Rows top to bottom, left to right within one; a row holds the items whose
+-- centre `y` is within `tol` of its topmost.
+local function reading_order(items, tol, center)
+    local by_y = tables.sorted(items, function(a, b)
+        local _, ay = center(a)
+        local _, by = center(b)
+        return ay < by
+    end)
+    local out, row, top = {}, {}, nil
+    local function flush()
+        for _, item in ipairs(tables.sorted(row, function(a, b) return (center(a)) < (center(b)) end)) do
+            out[#out + 1] = item
+        end
+        row, top = {}, nil
+    end
+    for _, item in ipairs(by_y) do
+        local _, y = center(item)
+        if top and y - top > tol then
+            flush()
+        end
+        top = top or y
+        row[#row + 1] = item
+    end
+    flush()
+    return out
+end
+registration_anchors.reading_order = reading_order
+
 local function expected_corners(o)
     local cx, cy = pose.center(o)
     local hw, hh = o.width / 2.0, o.height / 2.0
@@ -95,11 +123,8 @@ local function pick_detection_for_expected(o, expected_flat, detections)
             table.insert(peers, { ref = e, x = ex, y = ey })
         end
     end
-    table.sort(peers, function(a, b)
-        if math.abs(a.y - b.y) > 1.0 then
-            return a.y < b.y
-        end
-        return a.x < b.x
+    peers = reading_order(peers, 1.0, function(p)
+        return p.x, p.y
     end)
 
     local rank = 1
@@ -110,15 +135,8 @@ local function pick_detection_for_expected(o, expected_flat, detections)
         end
     end
 
-    table.sort(candidates, function(a, b)
-        local ax = a.x + a.width / 2.0
-        local ay = a.y + a.height / 2.0
-        local bx = b.x + b.width / 2.0
-        local by = b.y + b.height / 2.0
-        if math.abs(ay - by) > 1e-4 then
-            return ay < by
-        end
-        return ax < bx
+    candidates = reading_order(candidates, 1e-4, function(d)
+        return d.x + d.width / 2.0, d.y + d.height / 2.0
     end)
 
     -- Visual aspect is the primary signal; Y-rank breaks near-ties.
@@ -261,6 +279,9 @@ end
 -- at 0 until a second point (a second anchor, or this anchor's own quad
 -- corners) is available.
 local function single_anchor_transform(m)
+    if not (m.expected.width > 0 and m.expected.height > 0) then
+        return nil, "anchor has no size"
+    end
     local sx = m.detected.width / m.expected.width
     local sy = m.detected.height / m.expected.height
     local ex, ey = pose.center(m.expected)

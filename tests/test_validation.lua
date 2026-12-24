@@ -4,17 +4,13 @@
 -- own doc comments describe.
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local compose = dofile(script_dir .. "compose.lua")
 local validation = compose.load("validation")
 local t = dofile(script_dir .. "asserts.lua")
 
-local function read_file(path)
-    local f = assert(io.open(path, "r"))
-    local contents = f:read("*a")
-    f:close()
-    return contents
-end
+local read_file = h.read_file
 
 local function find_object(objects, id)
     for _, o in ipairs(objects) do
@@ -31,7 +27,7 @@ end
 -- explains no expected object -> extra_detections.
 local raw = read_file(script_dir .. "fixtures/validation_basic.json")
 local input = json.decode(raw)
-local result = json.decode(json.encode(validation(input)))
+local result = h.wire(validation(input))
 
 t.eq(result.total, 3, "basic: total expected objects")
 t.eq(result.matched, 1, "basic: matched count")
@@ -65,10 +61,10 @@ local leftovers = (function()
     local function box(x, confidence)
         return { label = "pin", confidence = confidence, x = x, y = 0, width = 2, height = 2, kind = "yolo" }
     end
-    return json.decode(json.encode(validation({
+    return h.wire(validation({
         expected = { pin("8e7f6b3a-0000-4000-8000-0000000000e1", 0), pin("8e7f6b3a-0000-4000-8000-0000000000e2", 20) },
         registered_detections = { box(0, 0.9), box(20, 0.8), box(40, 0.75), box(60, 0.6) },
-    })))
+    }))
 end)()
 t.eq(leftovers.matched, 2, "leftovers: both pins placed")
 t.eq(leftovers.extra, 1, "leftovers: only the sure leftover pin is an extra")
@@ -89,7 +85,7 @@ local rotation_result = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(rot_input)))
+    return h.wire(validation(rot_input))
 end)()
 t.eq(rotation_result.objects[1].status, "misrotated", "rotation: misrotated despite exact position match")
 t.close(rotation_result.objects[1].delta_rotation, 85.0, 1e-6, "rotation: delta_rotation folded correctly")
@@ -123,7 +119,7 @@ local lock_frame = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(input)))
+    return h.wire(validation(input))
 end)()
 local lock_obj = find_object(lock_frame.objects, "8e7f6b3a-0000-4000-8000-0000000000lk")
 local pin_ok = find_object(lock_frame.objects, "8e7f6b3a-0000-4000-8000-0000000000pn")
@@ -150,7 +146,7 @@ local lock_aabb = (function()
         },
         thresholds = { position = 30.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(input)))
+    return h.wire(validation(input))
 end)()
 t.eq(lock_aabb.objects[1].status, "matched", "lock AABB heading vs frame is not a residual")
 t.close(lock_aabb.objects[1].delta_rotation, 0.0, 1e-6, "lock dRot is 0 in the point frame")
@@ -182,7 +178,7 @@ local pin_rot = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(input)))
+    return h.wire(validation(input))
 end)()
 t.eq(find_object(pin_rot.objects, "8e7f6b3a-0000-4000-8000-0000000000lk").status, "matched", "lock-frame: lock still origin when pin is off")
 t.eq(find_object(pin_rot.objects, "8e7f6b3a-0000-4000-8000-0000000000pn").status, "misrotated", "lock-frame: pin rotated vs lock is misrotated")
@@ -206,7 +202,7 @@ local axial = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(input)))
+    return h.wire(validation(input))
 end)()
 t.eq(find_object(axial.objects, "8e7f6b3a-0000-4000-8000-0000000000lb").status, "matched", "long axis: a wide read matches a tall box turned 90°")
 
@@ -238,7 +234,7 @@ local neighbor_result = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(n_input)))
+    return h.wire(validation(n_input))
 end)()
 local c3 = find_object(neighbor_result.objects, "8e7f6b3a-0000-4000-8000-0000000000c3")
 local c4 = find_object(neighbor_result.objects, "8e7f6b3a-0000-4000-8000-0000000000c4")
@@ -265,7 +261,7 @@ local text_result = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(input)))
+    return h.wire(validation(input))
 end)()
 t.eq(text_result.objects[1].status, "matched", "ocr: text-only object matches OCR label")
 t.eq(text_result.matched, 1, "ocr: matched count")
@@ -297,7 +293,7 @@ local ocr_neighbor = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(input)))
+    return h.wire(validation(input))
 end)()
 local chip = find_object(ocr_neighbor.objects, "8e7f6b3a-0000-4000-8000-0000000000ch")
 local text = find_object(ocr_neighbor.objects, "8e7f6b3a-0000-4000-8000-0000000000t2")
@@ -323,7 +319,7 @@ local presence_ocr = (function()
         },
         thresholds = { position = 8.0, rotation = 30.0 },
     }
-    return json.decode(json.encode(validation(input)))
+    return h.wire(validation(input))
 end)()
 t.eq(presence_ocr.objects[1].status, "matched", "presence-ocr: YOLO matched")
 t.eq(presence_ocr.extra, 0, "presence-ocr: unused OCR is never Spatial extra")

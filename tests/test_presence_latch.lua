@@ -1,12 +1,13 @@
 -- Exercises `presence_latch.lua` across the JSON boundary.
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
-local presence_latch = dofile(script_dir .. "../lua/presence_latch.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
+local presence_latch = dofile(script_dir .. "compose.lua").load("presence_latch")
 local t = dofile(script_dir .. "asserts.lua")
 
 local function run(input)
-    return json.decode(json.encode(presence_latch(input)))
+    return h.wire(presence_latch(input))
 end
 
 local function obj(id, kind, status, label)
@@ -360,6 +361,26 @@ local leftover_b = run({
 })
 t.eq(leftover_b.result.extra, 1, "rotate: still one extra, not both leftovers")
 t.close(leftover_b.result.extra_detections[1].x, 0.10, 1e-9, "rotate: current leftover wins")
+
+-- A read of a text the view must not hold stays listed; it is not latched.
+local forbidden = run({
+    result = {
+        objects = { obj(ID, "yolo", "matched", "block") },
+        extra_detections = {
+            { label = "X04", matched_label = "X04", kind = "ocr", confidence = 0.9, x = 0.1, y = 0.1,
+                width = 0.1, height = 0.05 },
+        },
+        score = 1.0,
+        matched = 1,
+        total = 1,
+        extra = 1,
+    },
+    latched = {},
+    latched_extras = {},
+})
+t.eq(forbidden.result.extra, 1, "forbidden read: counted")
+t.eq(#forbidden.result.extra_detections, 1, "forbidden read: listed")
+t.eq(#(forbidden.latched_extras or {}), 0, "forbidden read: not latched")
 
 if not t.summary("presence_latch") then
     os.exit(1)

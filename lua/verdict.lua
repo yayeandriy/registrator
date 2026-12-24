@@ -19,7 +19,7 @@
 --
 --   lines { rows, objects }                              -> { lines } (`verdict_lines`)
 --
--- Needs `ocr_window` and `verdict_lines` in scope.
+-- Needs `text`, `tables`, `ocr_window` and `verdict_lines` in scope.
 --
 -- Verdict = { result = "pass"|"fail"|"pending", matched, total,
 --             incorrect, missing, extra, complete, no_expectations,
@@ -37,7 +37,7 @@ local verdict = {}
 -- it — OBB angle jitter otherwise blinks the part every tick.
 local SOFT_FAIL_HOLD = 2
 
-local INCORRECT = {
+verdict.INCORRECT = {
     mispositioned = true,
     misrotated = true,
     mispositioned_misrotated = true,
@@ -61,26 +61,13 @@ local STATUS_RANK = {
     mispositioned_misrotated = 5,
 }
 
-local function trim(s)
-    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function first_nonempty(list)
-    for _, s in ipairs(list or {}) do
-        local t = trim(s)
-        if t ~= "" then
-            return t
-        end
-    end
-    return nil
-end
-
-local function counts(rows)
+-- `rows`' incorrect and missing counts.
+function verdict.counts(rows)
     local incorrect, missing = 0, 0
     for _, r in ipairs(rows) do
         if r.status == "missing" then
             missing = missing + 1
-        elseif INCORRECT[r.status] then
+        elseif verdict.INCORRECT[r.status] then
             incorrect = incorrect + 1
         end
     end
@@ -98,7 +85,7 @@ end
 
 local function scored(rows, matched, total, extra)
     local no_expectations = total == 0
-    local incorrect, missing = counts(rows)
+    local incorrect, missing = verdict.counts(rows)
     local complete = not no_expectations and matched == total and extra == 0
     return {
         result = decide(no_expectations, complete and incorrect == 0),
@@ -113,15 +100,11 @@ local function scored(rows, matched, total, extra)
     }
 end
 
-local function is_ocr_kind(kind)
-    return type(kind) == "string" and kind:lower() == "ocr"
-end
-
 local function presence_label(o)
-    if is_ocr_kind(o.match_kind) then
-        return first_nonempty(o.ocr_values) or o.matched_label or ""
+    if text.is_ocr(o.match_kind) then
+        return text.first(o.ocr_values) or o.matched_label or ""
     end
-    return first_nonempty(o.yolo_classes) or o.matched_label or first_nonempty(o.ocr_values) or ""
+    return text.first(o.yolo_classes) or o.matched_label or text.first(o.ocr_values) or ""
 end
 
 local function lacks_for(lacks, o)
@@ -156,11 +139,11 @@ function verdict.from_presence(input)
 end
 
 local function spatial_label(o)
-    return first_nonempty(o.yolo_classes) or o.matched_label or first_nonempty(o.ocr_values) or ""
+    return text.first(o.yolo_classes) or o.matched_label or text.first(o.ocr_values) or ""
 end
 
 local function spatial_kind(o)
-    if first_nonempty(o.ocr_values) and not first_nonempty(o.yolo_classes) then
+    if text.first(o.ocr_values) and not text.first(o.yolo_classes) then
         return "ocr"
     end
     return "spatial"
@@ -232,7 +215,7 @@ local function merged_lacks(rows)
         end
     end
     for _, r in ipairs(rows) do
-        local label = trim(r.label)
+        local label = text.trim(r.label)
         if label ~= "" and not labels[label] then
             labels[label] = true
             distinct = distinct + 1
@@ -243,8 +226,8 @@ local function merged_lacks(rows)
             for _, l in ipairs(r.lacks) do
                 add(l)
             end
-        elseif r.status == "missing" and distinct > 1 and trim(r.label) ~= "" then
-            add({ label = trim(r.label), kind = is_ocr_kind(r.match_kind) and "text" or "class", why = "unseen" })
+        elseif r.status == "missing" and distinct > 1 and text.trim(r.label) ~= "" then
+            add({ label = text.trim(r.label), kind = text.is_ocr(r.match_kind) and "text" or "class", why = "unseen" })
         end
     end
     return out
@@ -258,12 +241,7 @@ local function with_lacks(row, rows)
     if #lacks == 0 then
         return row
     end
-    local out = {}
-    for k, v in pairs(row) do
-        out[k] = v
-    end
-    out.lacks = lacks
-    return out
+    return tables.copy(row, { lacks = lacks })
 end
 
 local function union(presence, spatial)
@@ -271,12 +249,7 @@ local function union(presence, spatial)
     local by_key, order, extras, unnamed, reported = {}, {}, {}, 0, {}
     local function take(row, spatial_row)
         if row.status == "extra" then
-            local copy = {}
-            for k, v in pairs(row) do
-                copy[k] = v
-            end
-            copy._spatial = spatial_row and true or false
-            extras[#extras + 1] = copy
+            extras[#extras + 1] = tables.copy(row, { _spatial = spatial_row and true or false })
             return
         end
         local key = row.object_id
@@ -291,7 +264,7 @@ local function union(presence, spatial)
         if existing == nil then
             order[#order + 1] = key
             by_key[key] = row
-        elseif rank > known or (rank == known and not (is_ocr_kind(row.match_kind) and not is_ocr_kind(existing.match_kind))) then
+        elseif rank > known or (rank == known and not (text.is_ocr(row.match_kind) and not text.is_ocr(existing.match_kind))) then
             by_key[key] = row
         end
     end
@@ -307,7 +280,7 @@ local function union(presence, spatial)
     local total = #rows
     local merged, extra = verdict_lines.merge_extras(extras)
     for _, r in ipairs(merged) do rows[#rows + 1] = r end
-    local incorrect, missing = counts(rows)
+    local incorrect, missing = verdict.counts(rows)
     local complete = not no_expectations and matched == total and extra == 0 and incorrect == 0
     return {
         result = decide(no_expectations, complete),
@@ -322,39 +295,27 @@ local function union(presence, spatial)
     }
 end
 
-
--- OCR boxes are read text, never a surplus part.
-local function strip_ocr_extras(v, ocr_labels)
+-- OCR boxes are read text, never a surplus part. A Presence extra that is a
+-- read belongs to a part that must not be there, so only Spatial's go.
+local function without_read_extras(spatial, ocr_labels)
     local ocr = {}
-    local any = false
     for _, l in ipairs(ocr_labels or {}) do
         ocr[l] = true
-        any = true
     end
-    if not any then
-        return v
-    end
-    local rows, extra = {}, 0
-    for _, r in ipairs(v.rows) do
+    local rows = {}
+    for _, r in ipairs(spatial.rows or {}) do
         if r.status ~= "extra" or not ocr[r.label] then
             rows[#rows + 1] = r
-            if r.status == "extra" then
-                extra = extra + 1
-            end
         end
     end
-    v.rows = rows
-    v.extra = extra
-    v.complete = not v.no_expectations and v.matched == v.total and extra == 0
-    v.result = decide(v.no_expectations, v.complete)
-    return v
+    return tables.copy(spatial, { rows = rows })
 end
 
 -- Until OCR has run, a text miss is not yet a miss.
 local function hold_unsettled_ocr(v, needles)
     local held = 0
     for _, r in ipairs(v.rows) do
-        if r.status == "missing" and (is_ocr_kind(r.match_kind) or ocr_window.row_hits(r, needles)) then
+        if r.status == "missing" and (text.is_ocr(r.match_kind) or ocr_window.row_hits(r, needles)) then
             r.status = "pending"
             held = held + 1
         end
@@ -377,9 +338,7 @@ function verdict.merge(input)
         return {}
     end
     local none = { no_expectations = true, extra = 0, rows = {} }
-    local v = union(p or none, s or none)
-    v.rows = v.rows or {}
-    v = strip_ocr_extras(v, input.ocr_labels)
+    local v = union(p or none, without_read_extras(s or none, input.ocr_labels))
     local ocr_in = input.ocr or {}
     ocr_in.rows = v.rows
     ocr_in.needles = input.needles

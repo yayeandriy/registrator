@@ -4,13 +4,8 @@
 local script_dir = (arg[0]):match("(.*/)")
 local lua_dir = script_dir .. "../lua/"
 local t = dofile(script_dir .. "asserts.lua")
-normalisator = dofile(lua_dir .. "normalisator.lua")
-matcher = dofile(lua_dir .. "matcher.lua")
-ocr_window = dofile(lua_dir .. "ocr_window.lua")
-report_rules = dofile(lua_dir .. "report_rules.lua")
-boxes = dofile(lua_dir .. "boxes.lua")
-catalog_instances = dofile(lua_dir .. "catalog_instances.lua")
-local catalog = dofile(lua_dir .. "report_catalog.lua")
+local catalog = dofile(script_dir .. "compose.lua").modules("text", "tables", "class_match", "normalisator", "matcher", "ocr_window",
+    "report_rules", "boxes", "catalog_instances", "report_catalog")
 local rules = report_rules
 
 local function box(label, x, y, conf)

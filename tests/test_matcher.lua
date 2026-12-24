@@ -1,13 +1,13 @@
 -- Exercises `matcher.lua` (needs `normalisator` in scope).
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
-normalisator = dofile(script_dir .. "../lua/normalisator.lua")
-local matcher = dofile(script_dir .. "../lua/matcher.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
+local matcher = dofile(script_dir .. "compose.lua").modules("text", "tables", "normalisator", "matcher")
 local t = dofile(script_dir .. "asserts.lua")
 
 local function run(input)
-    return json.decode(json.encode(matcher(input)))
+    return h.wire(matcher(input))
 end
 
 t.eq(run({ hay = "ABC", needle = "Abc" }).matched, true, "caps")

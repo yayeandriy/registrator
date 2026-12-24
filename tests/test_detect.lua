@@ -1,16 +1,15 @@
 local script_dir = (arg[0]):match("(.*/)") or "./"
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(script_dir .. "../lua/json.lua")
-boxes = dofile(script_dir .. "../lua/boxes.lua")
-class_match = dofile(script_dir .. "../lua/class_match.lua")
-local detect = dofile(script_dir .. "../lua/detect.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
+local detect = dofile(script_dir .. "compose.lua").modules("text", "tables", "boxes", "class_match", "detect")
 
 local function box(x, y, w, h, confidence, kind)
     return { x = x, y = y, width = w, height = h, confidence = confidence, kind = kind }
 end
 
 local function collapse(boxes, iou)
-    local wire = json.decode(json.encode({ boxes = boxes, iou = iou }))
+    local wire = h.wire({ boxes = boxes, iou = iou })
     return detect.collapse(wire).keep
 end
 
@@ -55,7 +54,7 @@ t.ok(edge[1] and edge[2], "an IoU equal to the threshold does not drop")
 t.eq(#collapse({}, 0.45), 0, "nothing to judge, nothing kept")
 
 local function class_ids(catalog, detections)
-    local wire = json.decode(json.encode({ catalog = catalog, detections = detections }))
+    local wire = h.wire({ catalog = catalog, detections = detections })
     return detect.class_ids(wire).index
 end
 

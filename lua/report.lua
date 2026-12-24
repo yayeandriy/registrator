@@ -62,7 +62,7 @@ local function ocr_name(needle, id, ctx)
         for _, comp in ipairs(ctx.catalog) do
             for _, v in ipairs(comp.ocr_values or {}) do
                 if rules.alnum(v) == key then
-                    local n = rules.trim(comp.display_name)
+                    local n = text.trim(comp.display_name)
                     if n ~= "" then
                         return n
                     end
@@ -196,7 +196,7 @@ local function presence(p, ctx)
             and rules.keep_surplus(d.label, d.matched_label, ctx.profile_keys) then
             local e = report_catalog.plain_extra(d)
             if kind == "extra" then
-                e.name = d.matched_label or ("Unidentified (" .. d.label .. ")")
+                e.name = d.matched_label or ("Unidentified (" .. tostring(d.label or "?") .. ")")
             end
             out[#out + 1] = e
         end
@@ -209,7 +209,7 @@ local function spatial(s, ctx)
     for _, o in ipairs(s.objects or {}) do
         out[#out + 1] = entry(
             o.id,
-            rules.display_name(o.id, ctx.names, o.yolo_class or o.ocr_value),
+            rules.display_name(o.id, ctx.names, rules.classes_of(o)[1] or rules.texts_of(o)[1]),
             rules.bucket_for_status(o.status),
             o.matched_confidence,
             o.matched_label,
@@ -223,9 +223,7 @@ local function spatial(s, ctx)
 end
 
 local function tagged(e, routine)
-    local c = rules.copy(e)
-    c.routine = routine
-    return c
+    return tables.copy(e, { routine = routine })
 end
 
 -- Both routines ran: union by id, a shared id keeps the Spatial outcome.
@@ -325,17 +323,17 @@ local function missing_presence(expected)
         local yolo = #classes > 0 and (o.presence or not o.spatial)
         local base = { id = o.id, is_anchor = o.is_anchor == true, status = "missing" }
         if yolo then
-            local r = rules.copy(base)
+            local r = tables.copy(base)
             r.yolo_classes, r.ocr_values, r.presence, r.match_kind = classes, {}, true, "yolo"
             objects[#objects + 1] = r
         end
         for _, t in ipairs(texts) do
-            local r = rules.copy(base)
+            local r = tables.copy(base)
             r.yolo_classes, r.ocr_values, r.presence, r.match_kind = {}, { t }, o.presence == true, "ocr"
             objects[#objects + 1] = r
         end
         if o.presence and not yolo and #texts == 0 and not rules.absent(o) then
-            local r = rules.copy(base)
+            local r = tables.copy(base)
             r.yolo_classes, r.ocr_values, r.presence = classes, texts, true
             objects[#objects + 1] = r
         end
@@ -350,8 +348,8 @@ local function missing_spatial(expected)
         if o.spatial then
             objects[#objects + 1] = {
                 id = o.id,
-                yolo_class = o.yolo_class or first(o.yolo_classes),
-                ocr_value = o.ocr_value or first(o.ocr_values),
+                yolo_class = rules.classes_of(o)[1],
+                ocr_value = rules.texts_of(o)[1],
                 is_anchor = o.is_anchor == true,
                 status = "missing",
             }

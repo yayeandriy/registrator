@@ -4,13 +4,12 @@
 local script_dir = (arg[0]):match("(.*/)")
 local lua_dir = script_dir .. "../lua/"
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(lua_dir .. "json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 
 local host = dofile(script_dir .. "compose.lua").load("session")
 
-local function call(module, op, args)
-    return json.decode(host(json.encode({ module = module, op = op, args = args })))
-end
+local call = h.caller(host)
 
 local merged = call("verdict", "merge", {
     presence = json.null,

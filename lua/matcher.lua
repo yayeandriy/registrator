@@ -5,7 +5,7 @@
 -- class match is exact label; text match is "expected inside a found
 -- string" after `normalisator.lua`.
 --
--- Requires the `normalisator` function in scope (global, or the local
+-- Needs `text` and `tables`, and the `normalisator` function in scope (global, or the local
 -- wrapped in by the host when this file is concatenated into
 -- presence_validator / validation).
 --
@@ -80,11 +80,6 @@ local function normalize_one(s)
     return ""
 end
 
-local function is_ocr(d)
-    local k = type(d.kind) == "string" and d.kind:lower() or ""
-    return k == "ocr" or k:sub(1, 4) == "ocr:"
-end
-
 -- `{ at, upto, needle, upside }` for every place a needle takes in `hay`.
 local function places(hay, needles)
     local out = {}
@@ -109,10 +104,7 @@ local function places(hay, needles)
 end
 
 local function piece(d, place, len)
-    local c = {}
-    for k, v in pairs(d) do
-        c[k] = v
-    end
+    local c = tables.copy(d)
     local x, w = tonumber(d.x) or 0, tonumber(d.width) or 0
     c.label, c.read, c.corners = place[3], d.label, nil
     -- Upside down, the text runs from the box's right edge.
@@ -134,7 +126,7 @@ local function split(dets, given)
     end
     local out = {}
     for _, d in ipairs(dets) do
-        local hay = is_ocr(d) and normalize_one(d.label) or ""
+        local hay = text.is_ocr(d.kind) and normalize_one(d.label) or ""
         local found = hay ~= "" and places(hay, needles) or {}
         local whole = #found == 1 and found[1][1] == 1 and found[1][2] == #hay
         if #found == 0 or whole then

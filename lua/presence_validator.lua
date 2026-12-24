@@ -113,14 +113,14 @@ end
 local function has_vision_model(o)
     local v = o.vision_model_id
     if type(v) == "string" then
-        return expected.trim(v) ~= ""
+        return text.trim(v) ~= ""
     end
     return v ~= nil
 end
 
 local function find_yolo(detections, class, claimed)
     for _, d in ipairs(detections) do
-        if not claimed[d._idx] and not expected.is_ocr_kind(d.kind) and class_match.match(d, class) then
+        if not claimed[d._idx] and not text.is_ocr(d.kind) and class_match.match(d, class) then
             return d
         end
     end
@@ -130,10 +130,7 @@ end
 -- Claim a full class set from still-unclaimed detections, or nothing.
 local function collect_yolo_boxes(detections, classes, claimed)
     local found = {}
-    local preview_claimed = {}
-    for k, v in pairs(claimed) do
-        preview_claimed[k] = v
-    end
+    local preview_claimed = tables.copy(claimed)
     for _, class in ipairs(classes) do
         local hit = find_yolo(detections, class, preview_claimed)
         if not hit then
@@ -267,9 +264,9 @@ local function loose_filter(expected_flat, objects)
             for _, class in ipairs(class_match.expected_list(o)) do
                 table.insert(classes_of[cid], class)
             end
-            if expected.non_empty(o.name) then
+            if text.non_empty(o.name) then
                 names_of[cid] = names_of[cid] or {}
-                names_of[cid][expected.trim(o.name):lower()] = true
+                names_of[cid][text.lower(o.name)] = true
             end
         end
     end
@@ -291,7 +288,7 @@ local function loose_filter(expected_flat, objects)
             end
         end
         local named = d.matched_label or d.label
-        return expected.non_empty(named) and loose_names[expected.trim(named):lower()] == true
+        return text.non_empty(named) and loose_names[text.lower(named)] == true
     end
 end
 
@@ -301,12 +298,10 @@ local function presence_validator(input)
     local detections = {}
     local ocr_detections = {}
     for i, d in ipairs(split_reads(input.detections, expected_flat)) do
-        local tagged = { _idx = i }
-        for k, v in pairs(d) do
-            tagged[k] = v
-        end
+        local tagged = tables.copy(d)
+        tagged._idx = tagged._idx or i
         table.insert(detections, tagged)
-        if expected.is_ocr_kind(tagged.kind) then
+        if text.is_ocr(tagged.kind) then
             table.insert(ocr_detections, tagged)
         end
     end
@@ -357,7 +352,7 @@ local function presence_validator(input)
     local is_loose = loose_filter(expected_flat, objects)
     local unclaimed = {}
     for _, d in ipairs(detections) do
-        if not expected.is_ocr_kind(d.kind) and not claimed[d._idx] and not is_loose(d) then
+        if not text.is_ocr(d.kind) and not claimed[d._idx] and not is_loose(d) then
             table.insert(unclaimed, d)
         end
     end

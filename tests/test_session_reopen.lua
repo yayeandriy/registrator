@@ -4,12 +4,11 @@
 
 local script_dir = (arg[0]):match("(.*/)")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local host = dofile(script_dir .. "compose.lua").load("session")
 
-local function call(op, args)
-    return json.decode(host(json.encode({ module = "session", op = op, args = args })))
-end
+local call = h.module_caller(host, "session")
 
 local FRONT, BACK = "front", "back"
 local RULES = {
@@ -24,21 +23,7 @@ end
 
 local MULTI = run_of({ { id = FRONT, await = false }, { id = BACK, await = false } })
 
-local function scored(result, view_id)
-    local verdict
-    if result ~= nil then
-        verdict = {
-            result = result, matched = result == "pass" and 1 or 0, total = 1, incorrect = 0,
-            missing = result == "pass" and 0 or 1, extra = 0, complete = result == "pass",
-            no_expectations = false,
-            rows = { { object_id = "o1", label = "Label", status = result == "pass" and "matched" or "missing" } },
-        }
-    end
-    return {
-        presence = result ~= nil, spatial = false, presence_verdict = verdict, view_id = view_id,
-        awaiting_view = false, awaiting_anchor = false, visible_zones = {},
-    }
-end
+local scored = h.scored
 
 local function ticks(s, run, from, count, facts)
     local snap, score
@@ -53,13 +38,7 @@ local function ticks(s, run, from, count, facts)
     return s, snap, score
 end
 
-local function done_ids(snap)
-    local out = {}
-    for _, done in ipairs(snap.views_done or {}) do
-        out[#out + 1] = done.view_id .. ":" .. done.result
-    end
-    return table.concat(out, ",")
-end
+local done_ids = h.done_ids
 
 -- Front passes, back fails: the run is over.
 local s = ticks(nil, MULTI, 0, 6, scored("pass", FRONT))

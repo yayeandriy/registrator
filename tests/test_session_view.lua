@@ -1,15 +1,14 @@
 -- Exercises `session_view.lua`, `session_extras.lua` and
--- `session.stop` / `session.overall` through the composed session host.
+-- `session.stop` through the composed session host.
 
 local script_dir = (arg[0]):match("(.*/)")
 local lua_dir = script_dir .. "../lua/"
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(lua_dir .. "json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local host = dofile(script_dir .. "compose.lua").load("session")
 
-local function call(module, op, args)
-    return json.decode(host(json.encode({ module = module, op = op, args = args })))
-end
+local call = h.caller(host)
 
 local function flags(list)
     local out = {}
@@ -102,13 +101,20 @@ local moved = call("extras", "sticky", { latched = first.latched, current = { re
 t.eq(moved.detections[1].x, 3, "a matched prior follows the current box")
 t.eq(#moved.detections, 2, "pin matched, new cap added, unmatched pin dropped")
 
--- Manual stop and the multi-view overall.
+-- Manual stop of a still.
 t.eq(call("session", "stop", { verdict = { result = "pass", complete = true } }).result, "pass", "complete pass passes")
 t.eq(call("session", "stop", { verdict = { result = "pass", complete = false } }).result, "fail", "incomplete fails")
 t.eq(call("session", "stop", {}).result, "fail", "no verdict fails")
-t.eq(call("session", "overall", { run = "pass", view_results = { "fail" } }).result, "pass", "completion's run wins")
-t.eq(call("session", "overall", { view_results = { "pass", "fail" } }).result, "fail", "one failed still fails")
-t.eq(call("session", "overall", { view_results = {} }).result, "pass", "no failed still passes")
+
+-- The relayed preview keeps a latched sheet until a restart.
+local preview = dofile(script_dir .. "helpers.lua").module_caller(
+    dofile(script_dir .. "compose.lua").load("session"), "view")
+local function held(phase, restarted)
+    return preview("preview_hold", { phase = phase, restarted = restarted }).hold
+end
+t.eq(held("latched", false), true, "a latched verdict stays")
+t.eq(held("latched", true), false, "until the run is restarted")
+t.eq(held("reading", false), false, "an unlatched one is replaced")
 
 if not t.summary("session_view") then
     os.exit(1)

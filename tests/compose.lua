@@ -35,4 +35,25 @@ function compose.load(name)
     return assert(load(compose.source(name), name))()
 end
 
+-- The named chunk locals of a bundle's inline files, for their unit tests.
+function compose.internals(name, names)
+    local source = compose.source(name):gsub("\nreturn [%w_]+%s*$", "\n")
+    local fields = {}
+    for _, local_name in ipairs(names) do
+        fields[#fields + 1] = local_name .. " = " .. local_name
+    end
+    return assert(load(source .. "return { " .. table.concat(fields, ", ") .. " }", name))()
+end
+
+-- Loads single modules for unit tests: each becomes a global of its name,
+-- so list dependencies first. Returns the last.
+function compose.modules(...)
+    local last
+    for _, name in ipairs({ ... }) do
+        last = dofile(lua_dir .. name .. ".lua")
+        _G[name] = last
+    end
+    return last
+end
+
 return compose

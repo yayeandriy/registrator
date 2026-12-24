@@ -183,7 +183,7 @@ local function fit_transform(matches, pairs, corner_pairs, expected_flat, frames
         end
     end
     if #matches == 1 then
-        return registration_anchors.single(matches[1]), nil
+        return registration_anchors.single(matches[1])
     end
     return homography.similarity(pairs)
 end

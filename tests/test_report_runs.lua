@@ -2,11 +2,11 @@
 
 local script_dir = (arg[0]):match("(.*/)")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
 local host = dofile(script_dir .. "compose.lua").load("session")
 
 local function summary(results)
-    return json.decode(host(json.encode({ module = "report", op = "summary", args = { results = results } })))
+    return h.caller(host)("report", "summary", { results = results })
 end
 
 local none = summary({})

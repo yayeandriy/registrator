@@ -1,6 +1,8 @@
 {
   "registration": {
     "wrap": [
+      "text",
+      "tables",
       "class_match",
       "normalisator",
       "matcher",
@@ -16,6 +18,8 @@
   },
   "validation": {
     "wrap": [
+      "text",
+      "tables",
       "class_match",
       "normalisator",
       "matcher",
@@ -29,6 +33,8 @@
   },
   "layout": {
     "wrap": [
+      "text",
+      "tables",
       "class_match",
       "normalisator",
       "matcher",
@@ -43,6 +49,9 @@
   },
   "presence_validator": {
     "wrap": [
+      "text",
+      "tables",
+      "routines",
       "class_match",
       "normalisator",
       "matcher",
@@ -59,6 +68,8 @@
   },
   "ruller": {
     "wrap": [
+      "text",
+      "tables",
       "class_match",
       "normalisator",
       "matcher",
@@ -71,8 +82,11 @@
   },
   "live": {
     "wrap": [
+      "text",
       "tables",
+      "routines",
       "class_match",
+      "object_tree",
       "normalisator",
       "matcher",
       "expected",
@@ -109,11 +123,14 @@
   "session": {
     "wrap": [
       "json",
+      "text",
+      "tables",
+      "routines",
       "class_match",
+      "object_tree",
       "normalisator",
       "matcher",
       "boxes",
-      "tables",
       "ocr_window",
       "inspect_view",
       "verdict_lines",
@@ -125,6 +142,9 @@
       "session_switch",
       "session_extras",
       "session_view",
+      "test_verdict",
+      "frame_rules",
+      "log_compare",
       "report_rules",
       "catalog_instances",
       "report_catalog",
@@ -132,6 +152,7 @@
       "report_runs",
       "report",
       "zone",
+      "populate_match",
       "populate",
       "detect"
     ],
@@ -141,8 +162,11 @@
   },
   "inspect_view": {
     "wrap": [
+      "text",
+      "tables",
+      "routines",
       "class_match",
-      "tables"
+      "object_tree"
     ],
     "inline": [
       "inspect_view"
@@ -150,19 +174,43 @@
   },
   "prepare": {
     "wrap": [
-      "tables"
+      "text",
+      "tables",
+      "routines",
+      "class_match",
+      "object_tree"
     ],
     "inline": [
       "prepare"
     ]
   },
-  "zone": {
+  "presence_latch": {
     "wrap": [
+      "text",
       "tables",
-      "zone"
+      "boxes"
     ],
     "inline": [
-      "zone_dispatch"
+      "presence_latch"
+    ]
+  },
+  "accumulator": {
+    "wrap": [
+      "text",
+      "tables",
+      "boxes"
+    ],
+    "inline": [
+      "accumulator"
+    ]
+  },
+  "kit": {
+    "wrap": [
+      "text",
+      "routines"
+    ],
+    "inline": [
+      "kit"
     ]
   }
 }

@@ -1,7 +1,7 @@
 -- Verdict-sheet layout over colored anchor zones, and the result-pane
 -- failures the sheet must never hide.
 --
--- Needs `report_rules` in scope. Zone geometry is the host's: it hands
+-- Needs `report_rules` and `verdict` in scope. Zone geometry is the host's: it hands
 -- over the zones in paint order and, per placement, the zones whose
 -- polygon holds its whole box.
 --
@@ -15,7 +15,7 @@ local rules = report_rules
 local report_zones = {}
 
 local function with_zone(e, owner, hex, tip, suffix)
-    local c = rules.copy(e)
+    local c = tables.copy(e)
     if suffix ~= nil then
         c.id = e.id .. "#" .. suffix
     end
@@ -134,14 +134,6 @@ local function dedupe(entries)
     return out
 end
 
-local SETTLED = {
-    matched = true,
-    mismatched = true,
-    mispositioned = true,
-    misrotated = true,
-    mispositioned_misrotated = true,
-}
-
 -- The settled verdict's rows as the result pane's objects: one per
 -- placement, extras out, anything unsettled reads as missing.
 function report_zones.from_verdict_rows(rows)
@@ -150,10 +142,11 @@ function report_zones.from_verdict_rows(rows)
         local id = r.object_id
         if type(id) == "string" and id ~= "" and r.status ~= "extra" and not seen[id] then
             seen[id] = true
+            local settled = r.status == "matched" or verdict.INCORRECT[r.status]
             out[#out + 1] = {
                 id = id,
                 yolo_class = r.label,
-                status = SETTLED[r.status] and r.status or "missing",
+                status = settled and r.status or "missing",
                 matched_label = r.matched_label,
                 matched_confidence = r.confidence,
                 delta_position = r.delta_position,
@@ -174,7 +167,7 @@ function report_zones.overlay(entries, validation_objects, names)
     for _, o in ipairs(validation_objects or {}) do
         local want = rules.bucket_for_status(o.status)
         if want ~= "ok" then
-            local name = rules.display_name(o.id, names, o.yolo_class or o.ocr_value)
+            local name = rules.display_name(o.id, names, rules.classes_of(o)[1] or rules.texts_of(o)[1])
             local mm = rules.spatial_mismatches(o.status, o.delta_position, o.delta_rotation)
             local matches = {}
             for i, e in ipairs(out) do
@@ -202,7 +195,7 @@ function report_zones.overlay(entries, validation_objects, names)
                 end
             end
             for _, i in ipairs(matches) do
-                local e = rules.copy(out[i])
+                local e = tables.copy(out[i])
                 if e.bucket == "ok" or e.bucket == "missed" then
                     e.bucket = want
                 end

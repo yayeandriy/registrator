@@ -31,15 +31,7 @@
 -- `ocr` (or exactly `ocr`) have `label` rewritten; other kinds
 -- (yolo / extra / missing) are copied unchanged.
 --
--- Standalone: `local normalisator = dofile("normalisator.lua")`.
-
-local function is_ocr_kind(kind)
-    if type(kind) ~= "string" then
-        return false
-    end
-    kind = kind:lower()
-    return kind == "ocr" or kind:sub(1, 4) == "ocr:"
-end
+-- Needs `text` and `tables`.
 
 -- UTF-8 byte sequences we treat as a space (plus ASCII 0x09–0x0d / 0x20).
 local UNICODE_SPACES = {
@@ -162,11 +154,8 @@ local function normalize_value(s)
 end
 
 local function copy_detection(d)
-    local out = {}
-    for k, v in pairs(d) do
-        out[k] = v
-    end
-    if is_ocr_kind(d.kind) then
+    local out = tables.copy(d)
+    if text.is_ocr(d.kind) then
         out.label = normalize_value(d.label)
     end
     return out
@@ -195,12 +184,7 @@ local function normalisator(input)
     if type(input.frames) == "table" then
         local frames = {}
         for i, frame in ipairs(input.frames) do
-            local copy = {}
-            for k, v in pairs(frame) do
-                copy[k] = v
-            end
-            copy.detections = map_detections(frame.detections)
-            frames[i] = copy
+            frames[i] = tables.copy(frame, { detections = map_detections(frame.detections) })
         end
         return { frames = frames }
     end

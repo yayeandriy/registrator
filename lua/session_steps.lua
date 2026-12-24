@@ -3,28 +3,13 @@
 -- Each step calls the session op hosts used to call one by one, on a copy
 -- of its input as if it had crossed the host boundary.
 --
--- Needs `session`, `session_zones`, `ocr_window`, `verdict` and
+-- Needs `text`, `tables`, `session`, `session_zones`, `ocr_window`, `verdict` and
 -- `verdict_lines` in scope.
 
 local steps = {}
 
-function steps.copy(v)
-    if type(v) ~= "table" then
-        return v
-    end
-    local out = {}
-    for k, x in pairs(v) do
-        out[k] = steps.copy(x)
-    end
-    return out
-end
-
 function steps.call(op, input)
-    return op(steps.copy(input))
-end
-
-function steps.trim(s)
-    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
+    return op(tables.deep(input))
 end
 
 local function blank()
@@ -88,7 +73,7 @@ local function hold_view(s, view_id, result)
     if s.view_t ~= nil and s.last_t ~= nil then
         took = math.max(0.0, s.last_t - s.view_t)
     end
-    kept[#kept + 1] = { view_id = view_id, result = result, verdict = steps.copy(s.verdict), took = took }
+    kept[#kept + 1] = { view_id = view_id, result = result, verdict = tables.deep(s.verdict), took = took }
     s.views_done = kept
     s.fail_ticks = 0
 end
@@ -99,6 +84,7 @@ local function show(s, run, v)
         local listed = verdict.lines({ rows = v.rows, objects = run.objects or {} }).lines
         for i, row in ipairs(v.rows) do
             row.outcome, row.routine = listed[i].outcome, listed[i].routine
+            row.group, row.group_outcome = listed[i].group, listed[i].group_outcome
         end
     end
     s.verdict = v
@@ -121,7 +107,7 @@ function steps.awaits(run, view_id)
     if view_id == nil then
         return false
     end
-    local id = steps.trim(view_id)
+    local id = text.trim(view_id)
     for _, view in ipairs(views) do
         if view.id == id and view.await == true then
             return true
@@ -146,7 +132,7 @@ function steps.complete(s, run, rules, v, view_id, finish)
     local zoned = #zone_ids > 0
     local views = run.views or {}
     local multi_view = #views > 1
-    local id = view_id and steps.trim(view_id) or ""
+    local id = view_id and text.trim(view_id) or ""
     view_id = id ~= "" and id or nil
     if view_id ~= nil and type(v) == "table" then
         v.view_id = view_id
@@ -292,6 +278,21 @@ function steps.rescan_input(s)
     }
 end
 
+-- What the run-level rules judge. A zoned run's verdict covers every zone,
+-- so it has no views to wait for; before it shows one, its holds speak.
+function steps.run_facts(s, run)
+    local zoned = #(run.zone_ids or {}) > 0
+    local views = {}
+    for i, view in ipairs(not zoned and run.views or {}) do
+        views[i] = view.id
+    end
+    local shown = s.verdict
+    if shown == nil and zoned then
+        shown = compose(s, run, blank())
+    end
+    return { result = s.result, verdict = shown, on_view = s.latched_view, views = views, done = s.views_done }
+end
+
 function steps.snapshot(s, run)
     local took
     if s.result ~= nil and s.first_t ~= nil and s.last_t ~= nil then
@@ -303,10 +304,12 @@ function steps.snapshot(s, run)
         view_id = s.latched_view,
         views_done = s.views_done,
         result = s.result,
+        standing = session.standing(steps.run_facts(s, run)).result,
         took = took,
         finishable = s.result == nil and s.phase == "scored" and steps.awaits(run, s.latched_view),
         rescannable = #(run.views or {}) > 1 and session.rescan(steps.rescan_input(s)).failed,
         reopenable = s.result ~= nil and #(run.views or {}) > 1,
+        marks = verdict_lines.marks(s.verdict and s.verdict.rows, s.reads),
     }
 end
 

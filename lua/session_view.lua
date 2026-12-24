@@ -16,20 +16,17 @@
 --   view.frame  { objects, view_id?, completed, catalog_keys,
 --                 detections = { { kind, label, vision_model_id? } } }
 --     -> { class_ids = { "<class id>"|"" }, keep = { bool } }
+--   view.preview_hold { phase, restarted } -> { hold }: a relayed live
+--     preview keeps the first `latched` verdict until the run is restarted.
 
 local view = {}
 
 local function key(s)
-    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower())
+    return text.lower(tostring(s or ""))
 end
 
 local function same_view(a, b)
     return key(a) == key(b)
-end
-
-local function is_ocr(kind)
-    kind = key(kind)
-    return kind == "ocr" or kind:sub(1, 4) == "ocr:"
 end
 
 local function view_count(objects)
@@ -128,7 +125,7 @@ function view.frame(input)
     local detections = input.detections or {}
     local class_ids, stamped = {}, {}
     for i, d in ipairs(detections) do
-        local cid = is_ocr(d.kind) and "" or class_ref(objects, view_id, d.label, d.vision_model_id)
+        local cid = text.is_ocr(d.kind) and "" or class_ref(objects, view_id, d.label, d.vision_model_id)
         class_ids[i] = cid
         stamped[i] = {
             kind = d.kind,
@@ -158,6 +155,10 @@ function view.frame(input)
         detections = stamped,
     })
     return { class_ids = class_ids, keep = out.keep }
+end
+
+function view.preview_hold(input)
+    return { hold = input.phase == "latched" and input.restarted ~= true }
 end
 
 return view

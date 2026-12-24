@@ -1,56 +1,33 @@
--- Live extras strip + tree helpers. Concatenated into live.lua's chunk.
--- Locals from the host wrap: class_match, normalisator, zone, tables.
-
-local SPATIAL_ROUTINE = "spatial_validate"
-local PRESENCE_ROUTINE = "presence_validate"
-local ABSENCE_ROUTINE = "absence_validate"
-
-local function has_routine(o, name)
-    for _, r in ipairs(o.routines or {}) do
-        if r == name then
-            return true
-        end
-    end
-    return false
-end
+-- Live extras strip. Concatenated into live.lua's chunk.
+-- Locals from the host wrap: text, tables, routines, object_tree,
+-- class_match, normalisator, spatial.
 
 local function has_spatial(o)
-    return has_routine(o, SPATIAL_ROUTINE)
+    return routines.has(o, routines.SPATIAL)
+end
+
+local function is_anchor(o)
+    return o.is_anchor
 end
 
 local function has_presence(o)
-    return has_routine(o, PRESENCE_ROUTINE)
+    return routines.has(o, routines.PRESENCE)
 end
 
 -- Counted, or one the view must not hold: Presence judges it either way.
 local function presence_judged(o)
-    return has_presence(o) or has_routine(o, ABSENCE_ROUTINE)
-end
-
-local function is_ocr_kind(kind)
-    if type(kind) ~= "string" then
-        return false
-    end
-    kind = kind:lower()
-    return kind == "ocr" or kind:sub(1, 4) == "ocr:"
-end
-
-local function class_key(raw)
-    return class_match.key(raw)
+    return has_presence(o) or routines.has(o, routines.ABSENCE)
 end
 
 local function expected_has_ocr(nodes)
-    for _, o in ipairs(nodes or {}) do
+    return object_tree.any(nodes, function(o)
         for _, v in ipairs(o.ocr_values or {}) do
-            if type(v) == "string" and v:match("%S") then
+            if text.non_empty(v) then
                 return true
             end
         end
-        if expected_has_ocr(o.children) then
-            return true
-        end
-    end
-    return false
+        return false
+    end)
 end
 
 local function detections_as_presence(dets)
@@ -77,117 +54,60 @@ local function detections_as_presence(dets)
     return out
 end
 
-local function profile_class_keys(expected)
-    local keys = {}
-    local function walk(nodes)
-        for _, o in ipairs(nodes or {}) do
-            for _, c in ipairs(o.yolo_classes or {}) do
-                local k = class_key(c)
-                if k ~= "" then
-                    keys[k] = true
-                end
-            end
-            walk(o.children)
+local function filter_extras(result, keep)
+    local kept = {}
+    for _, d in ipairs(result.extra_detections or {}) do
+        if keep(d) then
+            kept[#kept + 1] = d
         end
     end
-    walk(expected)
-    return keys
+    result.extra_detections = kept
+    result.extra = #kept
 end
 
 local function scored_class_keys(expected, catalog)
-    local keys = profile_class_keys(expected)
-    for _, component in ipairs(catalog or {}) do
-        for _, label in ipairs(component.yolo_classes or {}) do
-            local k = class_key(label)
-            if k ~= "" then
-                keys[k] = true
-            end
-        end
+    local keys = object_tree.class_keys(expected)
+    for k in pairs(object_tree.class_keys(catalog)) do
+        keys[k] = true
     end
     return keys
 end
 
 local function keep_profile_surplus_extra(label, matched_label, profile)
-    if profile[class_key(label)] then
+    if profile[class_match.key(label)] then
         return true
     end
-    if type(matched_label) == "string" and profile[class_key(matched_label)] then
-        return true
-    end
-    return false
+    return type(matched_label) == "string" and profile[class_match.key(matched_label)] == true
 end
 
 local function strip_unlinked_presence_extras(result, expected, catalog)
     local profile = scored_class_keys(expected, catalog)
-    local kept = {}
-    for _, d in ipairs(result.extra_detections or {}) do
-        if d.absent or keep_profile_surplus_extra(d.label, d.matched_label, profile) then
-            kept[#kept + 1] = d
-        end
-    end
-    result.extra_detections = kept
-    result.extra = #kept
+    filter_extras(result, function(d)
+        return d.absent or keep_profile_surplus_extra(d.label, d.matched_label, profile)
+    end)
 end
 
 local function strip_unlinked_spatial_extras(result, expected, catalog)
     local profile = scored_class_keys(expected, catalog)
-    local kept = {}
-    for _, d in ipairs(result.extra_detections or {}) do
-        if keep_profile_surplus_extra(d.label, nil, profile) then
-            kept[#kept + 1] = d
-        end
-    end
-    result.extra_detections = kept
-    result.extra = #kept
+    filter_extras(result, function(d)
+        return keep_profile_surplus_extra(d.label, nil, profile)
+    end)
 end
 
-local function yolo_labels_in(nodes, keep_fn)
-    local labels = {}
-    local function walk(list)
-        for _, o in ipairs(list or {}) do
-            if keep_fn(o) then
-                for _, c in ipairs(o.yolo_classes or {}) do
-                    if type(c) == "string" and c:match("%S") then
-                        labels[c] = true
-                    end
-                end
-            end
-            walk(o.children)
-        end
-    end
-    walk(nodes)
-    return labels
+local function strip_tip_class_extras(result, tip_labels)
+    filter_extras(result, function(d)
+        return not tip_labels[class_match.key(d.label)]
+    end)
 end
 
 local function strip_spatial_class_extras(result, spatial_tree)
-    local labels = yolo_labels_in(spatial_tree, has_spatial)
-    local empty = true
-    for _ in pairs(labels) do
-        empty = false
-        break
-    end
-    if empty then
-        return
-    end
-    local kept = {}
-    for _, d in ipairs(result.extra_detections or {}) do
-        if not labels[d.label] then
-            kept[#kept + 1] = d
-        end
-    end
-    result.extra_detections = kept
-    result.extra = #kept
+    strip_tip_class_extras(result, object_tree.class_keys(spatial_tree, has_spatial))
 end
 
 local function strip_ocr_presence_extras(result)
-    local kept = {}
-    for _, d in ipairs(result.extra_detections or {}) do
-        if d.absent or not is_ocr_kind(d.kind) then
-            kept[#kept + 1] = d
-        end
-    end
-    result.extra_detections = kept
-    result.extra = #kept
+    filter_extras(result, function(d)
+        return d.absent or not text.is_ocr(d.kind)
+    end)
 end
 
 local function fold_value(s)
@@ -204,7 +124,7 @@ local function presence_only_labels(expected)
         if type(raw) ~= "string" then
             return
         end
-        local trimmed = raw:gsub("^%s+", ""):gsub("%s+$", "")
+        local trimmed = text.trim(raw)
         if trimmed == "" then
             return
         end
@@ -214,112 +134,34 @@ local function presence_only_labels(expected)
             labels[folded] = true
         end
     end
-    local function walk(nodes)
-        for _, o in ipairs(nodes or {}) do
-            if presence_judged(o) and not has_spatial(o) then
-                for _, c in ipairs(o.yolo_classes or {}) do
-                    insert(c)
-                end
-                for _, v in ipairs(o.ocr_values or {}) do
-                    insert(v)
-                end
+    object_tree.walk(expected, function(o)
+        if presence_judged(o) and not has_spatial(o) then
+            for _, c in ipairs(o.yolo_classes or {}) do
+                insert(c)
             end
-            walk(o.children)
+            for _, v in ipairs(o.ocr_values or {}) do
+                insert(v)
+            end
         end
-    end
-    walk(expected)
+    end)
     return labels
-end
-
-local function is_presence_only_extra(d, presence_labels)
-    if is_ocr_kind(d.kind) then
-        return true
-    end
-    if presence_labels[d.label] then
-        return true
-    end
-    local folded = fold_value(d.label)
-    return type(folded) == "string" and folded ~= "" and presence_labels[folded] == true
 end
 
 local function strip_presence_only_spatial_extras(result, expected)
     local labels = presence_only_labels(expected)
-    local kept = {}
-    for _, d in ipairs(result.extra_detections or {}) do
-        if not is_presence_only_extra(d, labels) then
-            kept[#kept + 1] = d
+    filter_extras(result, function(d)
+        if text.is_ocr(d.kind) or labels[d.label] then
+            return false
         end
-    end
-    result.extra_detections = kept
-    result.extra = #kept
-end
-
-local function tree_class_labels(tree)
-    local labels = {}
-    local function walk(nodes)
-        for _, o in ipairs(nodes or {}) do
-            for _, c in ipairs(o.yolo_classes or {}) do
-                local key = tostring(c or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-                if key ~= "" then
-                    labels[key] = true
-                end
-            end
-            walk(o.children)
-        end
-    end
-    walk(tree)
-    return labels
-end
-
-local function drop_anchors(tree)
-    local out = {}
-    for _, object in ipairs(tree or {}) do
-        local kids = drop_anchors(object.children)
-        if object.is_anchor then
-            local b = object.boundary or {}
-            for _, kid in ipairs(kids) do
-                local copy = tables.copy(kid)
-                local kb = tables.copy(kid.boundary or {})
-                kb.x = (kb.x or 0) + (b.x or 0)
-                kb.y = (kb.y or 0) + (b.y or 0)
-                copy.boundary = kb
-                out[#out + 1] = copy
-            end
-        else
-            local copy = tables.copy(object)
-            copy.children = kids
-            out[#out + 1] = copy
-        end
-    end
-    return out
-end
-
-local function strip_tip_class_extras(result, tip_labels)
-    local kept = {}
-    for _, d in ipairs(result.extra_detections or {}) do
-        local key = tostring(d.label or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-        if not tip_labels[key] then
-            kept[#kept + 1] = d
-        end
-    end
-    result.extra_detections = kept
-    result.extra = #kept
+        local folded = fold_value(d.label)
+        return not (type(folded) == "string" and folded ~= "" and labels[folded])
+    end)
 end
 
 local function recount_spatial(result)
-    local matched = 0
-    for _, o in ipairs(result.objects or {}) do
-        if o.status == "matched" then
-            matched = matched + 1
-        end
-    end
-    result.matched = matched
-    result.total = #(result.objects or {})
-    result.extra = #(result.extra_detections or {})
-    if result.total == 0 then
-        result.score = 0.0
-    else
-        result.score = matched / result.total
+    local objects, extras = result.objects or {}, result.extra_detections or {}
+    for k, v in pairs(spatial.envelope(objects, extras)) do
+        result[k] = v
     end
 end
 

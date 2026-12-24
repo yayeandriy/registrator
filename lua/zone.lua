@@ -1,13 +1,9 @@
--- Board-space zone membership for multi-anchor inspect.
+-- Board-space zone membership for multi-anchor inspect: point and box in
+-- polygon, the smallest zone each placement belongs to, the parts a tip's
+-- zone keeps. `zone_hits(objects, zones)` lists, per placement, every usable
+-- zone whose polygon holds its whole box.
 --
--- Needs `tables`. No `require`.
---
--- Input (when called as `zone(input)`):
---   { op = "polygon_in_frame"|"point_in_zone"|"box_inside_zone"|
---          "zone_member_ids"|"filter_keep"|"with_sole_anchor"|
---          "flatten_abs"|"usable_zones"|"hits", ... }
---   hits { objects, zones } -> { hits = { { id, zones = { object_id } } } }
--- Or call the named helpers on the returned table.
+-- Needs `tables` and `object_tree`.
 
 local FRAME_SLACK = 0.02
 local MIN_ZONE_POINTS = 3
@@ -164,11 +160,10 @@ local function box_inside_zone(zone_pts, b)
     return true
 end
 
-local function walk_abs(objects, ox, oy, out)
-    for _, o in ipairs(objects or {}) do
+local function flatten_abs(objects)
+    local out = {}
+    object_tree.walk(objects, function(o, x, y)
         local b = o.boundary or {}
-        local x = ox + (b.x or 0)
-        local y = oy + (b.y or 0)
         out[#out + 1] = {
             id = object_id(o),
             x = x,
@@ -177,13 +172,7 @@ local function walk_abs(objects, ox, oy, out)
             height = b.height or 0,
             rotation = o.rotation or 0,
         }
-        walk_abs(o.children, x, y, out)
-    end
-end
-
-local function flatten_abs(objects)
-    local out = {}
-    walk_abs(objects, 0.0, 0.0, out)
+    end)
     return out
 end
 
@@ -231,20 +220,17 @@ local function inside_regions(regions, dets)
     return out
 end
 
+-- Per zone, its tip then the other placements it holds, each in the
+-- smallest zone holding its whole box, in placement order.
 local function zone_member_ids(boxes, zones)
-    local members = {}
+    local lists, tips = {}, {}
     for i, z in ipairs(zones or {}) do
-        members[i] = { [tostring(z.object_id or "")] = true }
+        lists[i] = { tostring(z.object_id or "") }
+        tips[lists[i][1]] = true
     end
     for _, b in ipairs(boxes or {}) do
-        local skip = false
-        for _, z in ipairs(zones or {}) do
-            if tostring(z.object_id or "") == tostring(b.id or "") then
-                skip = true
-                break
-            end
-        end
-        if not skip then
+        local id = tostring(b.id or "")
+        if not tips[id] then
             local best_i, best_a = nil, nil
             for i, z in ipairs(zones or {}) do
                 if box_inside_zone(z.points, b) then
@@ -255,17 +241,9 @@ local function zone_member_ids(boxes, zones)
                 end
             end
             if best_i then
-                members[best_i][tostring(b.id or "")] = true
+                lists[best_i][#lists[best_i] + 1] = id
             end
         end
-    end
-    local lists = {}
-    for i, set in ipairs(members) do
-        local ids = {}
-        for id in pairs(set) do
-            ids[#ids + 1] = id
-        end
-        lists[i] = ids
     end
     return lists
 end
@@ -289,17 +267,6 @@ local function zone_hits(objects, zones)
     return out
 end
 
-local function with_sole_anchor(tree, oid)
-    local out = {}
-    for _, o in ipairs(tree or {}) do
-        local copy = tables.copy(o)
-        copy.is_anchor = object_id(o) == tostring(oid)
-        copy.children = with_sole_anchor(o.children, oid)
-        out[#out + 1] = copy
-    end
-    return out
-end
-
 local function keep_has(keep, id)
     if type(keep) ~= "table" then
         return false
@@ -315,36 +282,16 @@ local function keep_has(keep, id)
     return false
 end
 
-local function filter_keep(tree, keep)
-    local out = {}
-    for _, o in ipairs(tree or {}) do
-        local kids = filter_keep(o.children, keep)
-        if keep_has(keep, object_id(o)) then
-            local copy = tables.copy(o)
-            copy.children = kids
-            out[#out + 1] = copy
-        else
-            local b = o.boundary or {}
-            for _, kid in ipairs(kids) do
-                local k = tables.copy(kid)
-                local kb = {}
-                for kk, vv in pairs(kid.boundary or {}) do
-                    kb[kk] = vv
-                end
-                kb.x = (kb.x or 0) + (b.x or 0)
-                kb.y = (kb.y or 0) + (b.y or 0)
-                k.boundary = kb
-                out[#out + 1] = k
-            end
-        end
-    end
-    return out
+-- The placements `keep` lists (a list or a set of ids); a kept part of a
+-- dropped one keeps its place on the board.
+local function filter_keep(objects, keep)
+    return object_tree.keep(objects, function(o)
+        return keep_has(keep, object_id(o))
+    end)
 end
 
-local zone = {
-    FRAME_SLACK = FRAME_SLACK,
+return {
     point_in_zone = point_in_zone,
-    point_in_polygon = point_in_zone,
     polygon_in_frame = polygon_in_frame,
     polygon_area = polygon_area,
     box_inside_zone = box_inside_zone,
@@ -354,37 +301,5 @@ local zone = {
     inside_regions = inside_regions,
     zone_member_ids = zone_member_ids,
     zone_hits = zone_hits,
-    with_sole_anchor = with_sole_anchor,
     filter_keep = filter_keep,
 }
-
-function zone.dispatch(input)
-    input = input or {}
-    local op = input.op
-    if op == "polygon_in_frame" then
-        return { ok = polygon_in_frame(input.points) }
-    elseif op == "point_in_zone" then
-        return { ok = point_in_zone(input.points, input.x, input.y) }
-    elseif op == "box_inside_zone" then
-        return { ok = box_inside_zone(input.points, input.box) }
-    elseif op == "flatten_abs" then
-        return { boxes = flatten_abs(input.objects) }
-    elseif op == "usable_zones" then
-        return { zones = usable_zones(input.zones) }
-    elseif op == "zone_member_ids" then
-        return { members = zone_member_ids(input.boxes, input.zones) }
-    elseif op == "hits" then
-        return { hits = zone_hits(input.objects, input.zones) }
-    elseif op == "filter_keep" then
-        return { objects = filter_keep(input.objects, input.keep) }
-    elseif op == "with_sole_anchor" then
-        return { objects = with_sole_anchor(input.objects, input.object_id) }
-    end
-    return { error = "unknown zone op" }
-end
-
-return setmetatable(zone, {
-    __call = function(_, input)
-        return zone.dispatch(input)
-    end,
-})

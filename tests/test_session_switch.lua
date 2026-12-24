@@ -1,9 +1,8 @@
 -- Exercises `session_switch.lua` through the composed session host.
 
 local script_dir = (arg[0]):match("(.*/)")
-local lua_dir = script_dir .. "../lua/"
+local h = dofile(script_dir .. "helpers.lua")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(lua_dir .. "json.lua")
 
 local host = dofile(script_dir .. "compose.lua").load("session")
 
@@ -20,7 +19,7 @@ local noise = { kind = "ocr", label = "EXIT" }
 local function wait(args)
     args.expected, args.needles = expected, needles
     args.delay = args.delay or 2
-    return json.decode(host(json.encode({ module = "session", op = "switch_wait", args = args })))
+    return h.caller(host)("session", "switch_wait", args)
 end
 
 local off = wait({ delay = 0, t = 9, running = true, reads = {} })

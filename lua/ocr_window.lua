@@ -46,10 +46,6 @@ function ocr_window.row_hits(row, needles)
     return hits_any(row.label, needles) or (row.matched_label ~= nil and hits_any(row.matched_label, needles))
 end
 
-local function is_ocr_kind(kind)
-    return type(kind) == "string" and kind:lower() == "ocr"
-end
-
 function ocr_window.progress(input)
     local needles = input.needles or {}
     local read_hits = {}
@@ -61,7 +57,7 @@ function ocr_window.progress(input)
     local reads_expected = #read_hits > 0
     local has_match = false
     for _, r in ipairs(input.rows or {}) do
-        if r.status == "matched" and (is_ocr_kind(r.match_kind) or ocr_window.row_hits(r, needles)) then
+        if r.status == "matched" and (text.is_ocr(r.match_kind) or ocr_window.row_hits(r, needles)) then
             has_match = true
         end
     end
@@ -91,9 +87,7 @@ function ocr_window.progress(input)
 end
 
 local function is_geom_ocr(d)
-    local kind = type(d.kind) == "string" and d.kind:lower() or ""
-    local ocr = kind == "ocr" or kind:sub(1, 4) == "ocr:"
-    return ocr and (d.width or 0) > 1e-6 and (d.height or 0) > 1e-6
+    return text.is_ocr(d.kind) and (d.width or 0) > 1e-6 and (d.height or 0) > 1e-6
 end
 
 -- The latest real OCR tick is the truth. When it ran and the expected
@@ -138,7 +132,7 @@ function ocr_window.text_reads(input)
     -- Marks the texts `d` holds that no newer read held; true when any.
     local function cover(d)
         local any = false
-        if is_ocr_kind(d.kind) then
+        if text.is_ocr(d.kind) then
             for i, n in ipairs(needles) do
                 if not covered[i] and ocr_window.hits(d.label, n) then
                     covered[i] = true
@@ -170,7 +164,7 @@ function ocr_window.text_reads(input)
             add(d)
         end
         for _, d in ipairs(out) do
-            if is_ocr_kind(d.kind) and hits_any(d.label, needles) then
+            if text.is_ocr(d.kind) and hits_any(d.label, needles) then
                 pool[#pool + 1] = d
             end
         end

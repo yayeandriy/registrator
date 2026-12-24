@@ -6,17 +6,13 @@
 -- equivalent scenarios.
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local compose = dofile(script_dir .. "compose.lua")
 local registration = compose.load("registration")
 local t = dofile(script_dir .. "asserts.lua")
 
-local function read_file(path)
-    local f = assert(io.open(path, "r"))
-    local contents = f:read("*a")
-    f:close()
-    return contents
-end
+local read_file = h.read_file
 
 local function run_fixture(name)
     local raw = read_file(script_dir .. "fixtures/" .. name)
@@ -26,7 +22,7 @@ local function run_fixture(name)
     -- to prove the result itself is JSON-safe (no NaN/inf, no stray Lua
     -- values `json.encode` can't represent) — not just that the Lua
     -- function returned something.
-    return json.decode(json.encode(result))
+    return h.wire(result)
 end
 
 -- registration_single_anchor.json: a single 10x10 board-unit anchor,
@@ -53,7 +49,7 @@ local no_anchor_result = (function()
         detections = { { t = 0.0, detections = { { label = "button", confidence = 0.9, x = 0.1, y = 0.1, width = 0.2, height = 0.2 } } } },
         expected = { { id = "8e7f6b3a-0000-4000-8000-00000000000a", yolo_classes = { "connector" }, boundary = { x = 0.0, y = 0.0, width = 10.0, height = 10.0 }, rotation = 0.0, is_anchor = true, children = {} } },
     }
-    return json.decode(json.encode(registration(input)))
+    return h.wire(registration(input))
 end)()
 t.eq(no_anchor_result.matched_anchors, 0, "no anchor: matched_anchors is zero")
 t.eq(no_anchor_result.score, 0.0, "no anchor: score is zero")
@@ -79,7 +75,7 @@ local two_anchor_result = (function()
             { id = "8e7f6b3a-0000-4000-8000-00000000000c", yolo_classes = { "anchor_b" }, boundary = { x = 10.0, y = 0.0, width = 1.0, height = 1.0 }, rotation = 0.0, is_anchor = true, children = {} },
         },
     }
-    return json.decode(json.encode(registration(input)))
+    return h.wire(registration(input))
 end)()
 t.eq(two_anchor_result.matched_anchors, 2, "two anchors: matched_anchors")
 t.close(two_anchor_result.transform.a, 0.0, 1e-6, "two anchors: transform.a (90deg rotation)")
@@ -117,7 +113,7 @@ local turned_plate = (function()
             part("wintik", 823.65, 596.95, 24.51, 24.51, 90.0),
         },
     }
-    return json.decode(json.encode(registration(input)))
+    return h.wire(registration(input))
 end)()
 local turn = math.deg(math.atan(turned_plate.transform.c, turned_plate.transform.a))
 t.ok(turn < 0.0 and turn > -10.0, "turned plate: the parts pick the -6° turn, not a quarter turn")
@@ -129,7 +125,7 @@ local function registered_rotation(corners)
         detections = { { t = 0.0, detections = { { label = "button", confidence = 0.9, x = 0.4, y = 0.4, width = 0.2, height = 0.2, corners = corners } } } },
         expected = { { id = "8e7f6b3a-0000-4000-8000-00000000000a", yolo_classes = { "button" }, boundary = { x = 0.0, y = 0.0, width = 10.0, height = 10.0 }, rotation = 0.0, is_anchor = true, children = {} } },
     }
-    return json.decode(json.encode(registration(input))).registered_detections[1].rotation
+    return h.wire(registration(input)).registered_detections[1].rotation
 end
 t.is_nil(
     registered_rotation({ { x = 0.4, y = 0.4 }, { x = 0.6, y = 0.4 }, { x = 0.6, y = 0.6 }, { x = 0.4, y = 0.6 } }),
@@ -139,6 +135,31 @@ t.ok(
     registered_rotation({ { x = 0.5, y = 0.4 }, { x = 0.6, y = 0.5 }, { x = 0.5, y = 0.6 }, { x = 0.4, y = 0.5 } }) ~= nil,
     "a turned quad carries its turn"
 )
+
+-- A detection on the horizon of the transform has no board place.
+local horizon = registration({
+    op = "register_with",
+    transform = { tx = 0, ty = 0, a = 1, b = 0, c = 0, d = 1, px = 1, py = 0 },
+    detections = { { label = "a", confidence = 0.9, x = 0.9, y = 0.1, width = 0.1, height = 0.1 } },
+})
+t.eq(#horizon.registered_detections, 0, "a box at the horizon is left out")
+
+local flat = registration({
+    expected = { { id = "a", yolo_classes = { "block" }, is_anchor = true, children = {},
+        boundary = { x = 0, y = 0, width = 0, height = 10 } } },
+    detections = { { detections = { { label = "block", confidence = 0.9, x = 0.4, y = 0.4, width = 0,
+        height = 0 } } } },
+})
+t.is_nil(flat.transform, "an anchor without a size registers nothing")
+
+-- Anchor ranks read rows top to bottom whatever order the parts arrive in,
+-- even when each neighbour pair is within a row's tolerance.
+local anchors = compose.modules("tables", "registration_anchors")
+local a, b, c = { id = "a", x = 3, y = 0 }, { id = "b", x = 2, y = 0.7 }, { id = "c", x = 1, y = 1.4 }
+for _, given in ipairs({ { a, b, c }, { c, b, a }, { b, c, a } }) do
+    local read = anchors.reading_order(given, 1.0, function(p) return p.x, p.y end)
+    t.eq(read[1].id .. read[2].id .. read[3].id, "bac", "one reading order for any input order")
+end
 
 if not t.summary("registration") then
     os.exit(1)

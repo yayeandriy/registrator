@@ -1,13 +1,12 @@
--- inspect_view.lua settle / scope / keep_detection.
+-- inspect_view.lua settle / scope / filter_detections.
 
 local script_dir = (arg[0]):match("(.*/)") or "./"
 local inspect_view = dofile(script_dir .. "compose.lua").load("inspect_view")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 
-local function round(v)
-    return json.decode(json.encode(v))
-end
+local round = h.wire
 
 local function obj(view, class, anchor)
     return {
@@ -31,11 +30,6 @@ local objects = {
     obj(B, "back-qr", true),
     obj(B, "screw", false),
 }
-
-local map = round(inspect_view({ op = "unique_anchor_classes", objects = objects })).map
-t.eq(map["front-qr"], A, "unique front-qr")
-t.eq(map["back-qr"], B, "unique back-qr")
-t.is_nil(map["screw"], "non-anchor screw is not unique")
 
 local settled = round(inspect_view({
     op = "settle",
@@ -69,22 +63,6 @@ local scope = round(inspect_view({
 }))
 t.ok(scope.awaiting_view, "multi-view without unique hit awaits")
 t.eq(#scope.objects, 2, "waiting set is the two anchors")
-
-local keep = inspect_view({
-    op = "keep_detection",
-    kind = "ocr",
-    view_class_ids = { A },
-    view_models = { B },
-})
-t.ok(keep.keep, "OCR always kept")
-
-local drop = inspect_view({
-    op = "keep_detection",
-    kind = "yolo",
-    view_class_ids = { A },
-    view_models = { B },
-})
-t.ok(not drop.keep, "unstamped YOLO dropped once the view has classes")
 
 local C = "cccccccc-0000-4000-8000-000000000000"
 local filtered = round(inspect_view({
@@ -153,14 +131,13 @@ local function settle(objs, dets, latched, completed)
     })).view_id
 end
 
+t.eq(settle({ obj(A, "Front QR", true), obj(B, "Back QR", true) }, { "back_qr" }), B,
+    "a label matches ignoring case and space or underscore")
+
 local reuse = { obj(A, "matches", true), obj(B, "matches", false) }
-t.eq(round(inspect_view({ op = "unique_anchor_classes", objects = reuse })).map.matches, A,
-    "a non-anchor reuse keeps the anchor class unique")
 t.eq(settle(reuse, { "matches" }), A, "non-anchor reuse does not block the anchor settle")
 
 local twin = { obj(A, "matches", true), obj(B, "matches", true) }
-t.is_nil(next(round(inspect_view({ op = "unique_anchor_classes", objects = twin })).map),
-    "two anchors of one class are not unique")
 t.is_nil(settle(twin, { "matches" }), "an ambiguous tip settles nothing")
 t.eq(settle(twin, { "matches" }, A), A, "an ambiguous tip keeps the latch")
 
@@ -214,12 +191,8 @@ local function with_ref(o, class_id, model)
     return o
 end
 local models = { with_ref(obj(A, "matches", true), CA, MA), with_ref(obj(B, "matches", true), CB, MB) }
-local unique = round(inspect_view({ op = "unique_anchor_classes", objects = models })).map
-local n = 0
-for _ in pairs(unique) do
-    n = n + 1
-end
-t.eq(n, 2, "one label on two models is two classes")
+t.eq(settle(models, { { label = "matches", confidence = 0.9, class_id = CA, vision_model_id = MA } }), A,
+    "one label on two models is two classes")
 t.eq(settle(models, { { label = "matches", confidence = 0.9, class_id = CB, vision_model_id = MB } }), B,
     "the stamped class settles its own view")
 
@@ -231,7 +204,6 @@ t.eq(settle(mixed, { { label = "cap", confidence = 0.8 } }), B, "a view without 
 t.eq(settle(mixed, { { label = "screw", confidence = 0.8 } }), nil, "an anchored view's other placements still settle nothing")
 local tips = round(inspect_view({ op = "collect_anchors", objects = mixed, completed = {} })).objects
 t.eq(#tips, 2, "the waiting set holds the anchor and the anchorless view's placement")
-t.eq(round(inspect_view({ op = "unique_anchor_classes", objects = mixed })).map["cap"], B, "its class is unique to it")
 local spatial_cap = obj(B, "cap", false)
 spatial_cap.routines = { "presence_validate", "spatial_validate" }
 t.eq(settle({ obj(A, "front-qr", true), spatial_cap }, { { label = "cap", confidence = 0.8 } }), nil,

@@ -2,11 +2,13 @@
 
 local script_dir = (arg[0]):match("(.*/)")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
 local host = dofile(script_dir .. "compose.lua").load("session")
 
+local call = h.module_caller(host, "session")
+
 local function rescan(args)
-    return json.decode(host(json.encode({ module = "session", op = "rescan", args = args })))
+    return call("rescan", args)
 end
 
 local function done(view_id, result)

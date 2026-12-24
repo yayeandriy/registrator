@@ -1,7 +1,8 @@
 -- presence_validator.lua: one read that holds the codes of two parts.
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local compose = dofile(script_dir .. "compose.lua")
 local presence_validator = compose.load("presence_validator")
 local t = dofile(script_dir .. "asserts.lua")
@@ -29,10 +30,10 @@ local function lower(x)
 end
 
 local function run(read)
-    return json.decode(json.encode(presence_validator({
+    return h.wire(presence_validator({
         expected = { stamp("a1", "X04"), stamp("a2", "P06") },
         detections = { lower(0.17), lower(0.32), read },
-    })))
+    }))
 end
 
 local function statuses(r)

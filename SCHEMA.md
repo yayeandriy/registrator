@@ -1,6 +1,6 @@
 # Script I/O schemas
 
-Every script in `lua/` (`registration.lua`, `validation.lua`, `layout.lua`, `ruller.lua`, `presence_validator.lua`, `presence_latch.lua`, `accumulator.lua`, `normalisator.lua`, `matcher.lua`, `zone.lua`, `live.lua`, `inspect_view.lua`, `prepare.lua`, `kit.lua`) evaluates to a single callable. Scripts that use shared modules (`class_match`, `expected`, `pose`, `spatial`, `hungarian`, `homography`, `boxes`, `tables`, …) — every one but `presence_latch`, `accumulator`, `normalisator`, `matcher` and `kit` — are run as the bundle `lua/bundles.json` names: each `wrap` module as `local <name> = (function() … end)()`, then the `inline` files. `tests/compose.lua` builds them the same way: `local fn = dofile("tests/compose.lua").load("registration"); local output = fn(input)`. `input`/`output` are plain Lua tables — see each file's own header comment for the authoritative, always-up-to-date description of exactly what it does and why. This file exists purely as a field-level index for whoever's writing a *new host* (a JSON-boundary harness, a fixture, a test) and needs the JSON shape at a glance, without reading three files' worth of algorithm commentary first.
+Hosts run the bundles `lua/bundles.json` names (`registration`, `validation`, `layout`, `ruller`, `presence_validator`, `presence_latch`, `accumulator`, `live`, `inspect_view`, `prepare`, `kit`, `session`): each `wrap` module as `local <name> = (function() … end)()`, then the `inline` files, evaluating to a single callable. `tests/compose.lua` builds them the same way: `local fn = dofile("tests/compose.lua").load("registration"); local output = fn(input)`. The other files in `lua/` (`text`, `tables`, `routines`, `class_match`, `object_tree`, `normalisator`, `matcher`, `boxes`, `zone`, …) are modules those bundles compose; each header lists what it needs. `input`/`output` are plain Lua tables — a file's own header comment is the authoritative description of what it does; this file is a field-level index for whoever writes a host.
 
 Field names are exactly as the scripts read them — snake_case, matching the original Rust structs these mirror 1:1 (`inventor-api`'s `crates/registrator` and `domain::ReferenceObject`).
 
@@ -11,8 +11,8 @@ Field names are exactly as the scripts read them — snake_case, matching the or
 ```json
 {
   "id": "<uuid-string>",
-  "yolo_class": "connector",
-  "ocr_value": "SN-42",
+  "yolo_classes": ["connector"],
+  "ocr_values": ["SN-42"],
   "boundary": { "x": 0.0, "y": 0.0, "width": 10.0, "height": 10.0 },
   "rotation": 0.0,
   "is_anchor": true,
@@ -20,7 +20,7 @@ Field names are exactly as the scripts read them — snake_case, matching the or
 }
 ```
 
-- `yolo_class` and `ocr_value` are both optional (`null`/absent allowed). Class-based matching in the scripts uses `yolo_class` when present; OCR matching is a host concern until wired into the scripts.
+- `yolo_classes` and `ocr_values` are both optional. Also optional: `yolo_class_refs` (`{ class_id, label, vision_model_id }`, the class identity when present), `vision_model_id`, `presence`, `routines`, `wrapper`, `parts`, `member_ids`, `symmetry`, `loose_match`, `thresholds`, `real_size` (see `kit.lua` and `live.lua`).
 - `boundary` is this object's own **unrotated** local footprint, in board units, positioned in its *parent's* local space (nested, not root-relative) — `rotation` (degrees) is applied around `boundary`'s own center.
 - `children` is the same shape, recursively. A flat layout is just every object with `children = {}`.
 - Not the same shape as the HTTP `ReferenceObjectDto` (which flattens `boundary` to top-level `x`/`y`/`width`/`height` fields) — a host adapting from that DTO needs to re-nest those four fields under `boundary` first.
@@ -101,7 +101,7 @@ anchor to find (Presence-only) never waits.
 ```json
 {
   "objects": [
-    { "id": "<uuid>", "yolo_class": "connector", "is_anchor": true, "status": "matched", "matched_label": "connector", "matched_confidence": 0.9, "delta_position": 0.3, "delta_rotation": 2.0, "matched_x": 0.0, "matched_y": 0.0, "matched_width": 10.0, "matched_height": 10.0 }
+    { "id": "<uuid>", "yolo_classes": ["connector"], "ocr_values": [], "is_anchor": true, "status": "matched", "matched_label": "connector", "matched_confidence": 0.9, "delta_position": 0.3, "delta_rotation": 2.0, "matched_x": 0.0, "matched_y": 0.0, "matched_width": 10.0, "matched_height": 10.0 }
   ],
   "extra_detections": [ /* same shape as a registered detection */ ],
   "score": 1.0,
@@ -135,7 +135,7 @@ Global min-cost assignment of detections to expected objects. Independent of `va
 
 `enabled` omitted → on. Cost is center distance when the detection is one of the object's classes by `class_match` (class_id, then model + label, then label — the same identity `validation.lua` claims with), or for a text-only object a read holding one of its texts; otherwise unused. Then the same mismatched / missing pass as `validation.lua`.
 
-**Output:** same shape as `validation.lua` (including `matched_*` on claimed rows).
+**Output:** same shape as `validation.lua` (including `matched_*` on claimed rows). As there, placements of one class on one box are one physical part and count once.
 
 Spatial pipeline: `validation.lua` → `layout.lua` → `ruller.lua`.
 
@@ -168,7 +168,7 @@ Content / presence check — **no spatial registration**. Used by the Constructo
 
 ```json
 {
-  "expected": [ /* ReferenceObject[] — may include presence, ocr_value, yolo_class */ ],
+  "expected": [ /* ReferenceObject[] — may include presence, ocr_values, yolo_classes */ ],
   "detections": [
     { "label": "connector", "confidence": 0.9, "x": 0.1, "y": 0.1, "width": 0.2, "height": 0.2, "kind": "yolo" },
     { "label": "59364-7206143-1-4363", "confidence": 1.0, "x": 0.1, "y": 0.4, "width": 0.6, "height": 0.1, "kind": "ocr" }
@@ -194,7 +194,7 @@ Content / presence check — **no spatial registration**. Used by the Constructo
 
 **Extras** (modality-scoped):
 - Unclaimed YOLO boxes when at least one YOLO check ran
-- OCR strings that satisfied no expected `ocr_value` when at least one OCR check ran
+- OCR strings that satisfied none of the expected `ocr_values` when at least one OCR check ran
 
 **Absent parts** (`presence_absence.lua`): an object whose `routines` hold `absence_validate` (a Presence count of 0) must not show. It is judged after every other part has claimed its detections, on what is left: with no box of any of its classes (with a `vision_model_id`) and no read of any of its texts it is one `matched` row (`presence: false`); otherwise it has no row, its boxes stay unclaimed and list as extras, and each read of its texts is an extra with `kind: "ocr"` and `absent: true` (kept by every live strip), so the view fails.
 
@@ -234,8 +234,8 @@ ambiguous) alongside the usual `label`/`x`/`y`/`width`/`height`.
   "objects": [
     {
       "id": "<uuid>",
-      "yolo_class": "connector",
-      "ocr_value": null,
+      "yolo_classes": ["connector"],
+      "ocr_values": [],
       "is_anchor": true,
       "presence": true,
       "status": "matched",
@@ -278,7 +278,7 @@ Sticky session merge after `presence_validator.lua`:
 - `latched` / `latched_extras` are optional / may be `[]` on the first tick.
 - `key` is optional on each entry (derived as `id|match_kind` for YOLO,
   `id|ocr|<needle>` for OCR when omitted).
-- OCR-kind extras are never sticky.
+- OCR-kind extras (a forbidden text that was read) are listed for the tick that reads them and never sticky.
 
 **Output:**
 
@@ -343,11 +343,7 @@ Lookalikes O/0, I/1, S/5, B/8 match each other. A code also matches read upside 
 
 ## `zone.lua`
 
-Board-space zone membership. Helpers also live on the module table (`zone.point_in_zone`, `zone.filter_keep`, …). Run alone as the `zone` bundle (`tables`, `zone`, then `zone_dispatch.lua`, which answers `zone.dispatch`).
-
-**Input:** `{ "op": "polygon_in_frame"|"point_in_zone"|"box_inside_zone"|"flatten_abs"|"usable_zones"|"zone_member_ids"|"filter_keep"|"with_sole_anchor"|"hits", ... }`
-
-**Output:** `{ "ok": true }` / `{ "boxes": [...] }` / `{ "members": [["id", ...], ...] }` / `{ "objects": [ /* ReferenceObject[] */ ] }` / `{ "hits": [{ "id", "zones": ["object_id", ...] }] }` depending on `op`.
+Board-space zone membership, a module of the `live` and `session` bundles (`zone.point_in_zone`, `zone.filter_keep`, `zone.zone_member_ids`, …). Hosts reach it through the `zone.hits` session op.
 
 `hits { objects, zones }` — per placement (nested ones in board space), every usable zone whose polygon holds its whole box; a box in several zones lists each. Placements in no zone are left out. This is the `zone_hits` input of `report.build`.
 
@@ -357,7 +353,7 @@ Frame slack is `0.02`. Exclusive assignment: each placement belongs to the small
 
 ## `live.lua`
 
-iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles.json`: its libraries as locals, then `live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned_dets.lua` / `live_zoned.lua` / `live.lua` sharing one chunk. `register_with` calls `registration.lua` with `{ "op": "register_with", "transform", "detections" }` — not a second inverse map.
+One inspect tick (Inventor Space through `registrator::run_live_inspect`; iOS `RegistratorRunner.process`). Host composes the `live` bundle of `lua/bundles.json`: its libraries as locals, then `live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned_dets.lua` / `live_zoned.lua` / `live.lua` sharing one chunk. `register_with` calls `registration.lua` with `{ "op": "register_with", "transform", "detections" }` — not a second inverse map.
 
 **Input (inspect):**
 
@@ -379,11 +375,11 @@ iOS `RegistratorRunner.process`. Host composes the `live` bundle of `lua/bundles
 }
 ```
 
-**Output:** `{ "presence", "spatial", "transform", "zone_transforms": [["<id>", { "tx", "ty", "a", "b", "c", "d", "px", "py" }]], "visible_zones": [{ "object_id", "member_ids" }], "zone_regions": [{ "object_id", "region": [{ "x", "y" }] }], "anchor": "not_required"|"searching"|"found" }`. `searching` carries no rows.
+A detection in `frames` or `presence_overlay` that carries `corners` (a mask quad) is scored by the quad's image bounds (`boxes.quad_bounds`), not by its own box; overlay detections are reported back without `corners`.
+
+**Output:** `{ "presence", "spatial", "transform", "zone_transforms": [["<id>", { "tx", "ty", "a", "b", "c", "d", "px", "py" }]], "visible_zones": [{ "object_id", "member_ids" }], "zone_regions": [{ "object_id", "region": [{ "x", "y" }] }], "anchor": "not_required"|"searching"|"found", "lacks" }`. `searching` carries no rows.
 
 Zones count only when `spatial` is on and their tip is an expected placement; one is enough to score zone by zone. Each zone's tip places its polygon in the frame; Spatial scores only the detections inside it, and only while the whole polygon is in the frame. A wrapped tip (a group's wrapper, below) binds only the box tagged for it, and a plain tip only an untagged box, so tips of one class are told apart by their parts. `zone_regions` lists every zone whose polygon lies whole in the last frame (also one scored for good, in `completed_zone_ids`), the polygon in frame coordinates. With zones, Presence counts only the detections inside the polygon of a visible zone.
-
-Other ops: `{ "op": "transform_agrees", "a", "b" }` → `{ "agrees" }`; `{ "op": "consensus_transform", "transforms" }` → `{ "transform" }`; `{ "op": "fill", "accumulated", "frames" }` → `{ "detections" }` (`registered_for_spatial_validation`).
 
 **Wrapper** (`wrapper.lua`, before Presence and Spatial): an expected object with `wrapper` (`{ "class_id", "label", "vision_model_id" }` or `{ "text" }`) and another detection besides, or `parts` (the same shapes), is reduced to that wrapper. `parts` make it a group's wrapper: its box must also hold a detection of each part, in a box of its own, and those boxes are not consumed (the parts are placements scored on their own); a box that misses only parts stays for others of its class. `member_ids` names those part placements on the same view: a matched wrapper turns `missing` while a member this tick scored does not match. A complex tip anchors only on a box holding each of its parts, so with a part unseen the view keeps `searching`. In every frame and in `presence_overlay`, a wrapper box counts only when each of the object's other classes and texts has a box with ≥ 60% of its area inside it; the YOLO boxes it holds are consumed, and a wrapper box missing one is dropped. Frame-local boxes only, so it holds with or without an anchor. The output carries `lacks` (also while the anchor is searched for): `{ "<object id>": [{ "label", "kind": "class"|"text", "why": "unseen"|"outside" }] }` for each wrapped object whose wrapper is unseen, or whose best wrapper box (fewest misses) fails to hold a detection, from the Presence overlay or the last frame. `outside` is seen, but in no wrapper box.
 
@@ -391,11 +387,11 @@ Other ops: `{ "op": "transform_agrees", "a", "b" }` → `{ "agrees" }`; `{ "op":
 
 Settle which ProfileView to score.
 
-**Input:** `{ "op": "settle"|"scope"|"keep_detection"|"unique_anchor_classes"|"collect_anchors"|"view_model_ids"|"view_class_ids", "objects", "detections": [{ "label", "confidence", "class_id", "vision_model_id" }], "latched", "completed" }`
+**Input:** `{ "op": "settle"|"scope"|"collect_anchors", "objects", "detections": [{ "label", "confidence", "class_id", "vision_model_id" }], "latched", "completed" }`
 
-**Output:** `{ "view_id" }` / `{ "objects", "view_id", "awaiting_view" }` / `{ "keep" }` / `{ "map" }` / `{ "ids" }`.
+**Output:** `{ "view_id" }` / `{ "objects", "view_id", "awaiting_view" }` / `{ "objects" }`.
 
-Views are told apart by their tips: each view's anchors (`is_anchor`), or every placement of a view with no anchor whose placements are all Presence (`routines` holds `presence_validate` and not `spatial_validate`). A placement holding `absence_validate` is never a tip and does not stop the view's others being tips. `settle`, `collect_anchors` and `unique_anchor_classes` read only tips, so objects must carry `routines`.
+Views are told apart by their tips: each view's anchors (`is_anchor`), or every placement of a view with no anchor whose placements are all Presence (`routines` holds `presence_validate` and not `spatial_validate`). A placement holding `absence_validate` is never a tip and does not stop the view's others being tips. `settle` and `collect_anchors` read only tips, so objects must carry `routines`.
 
 **`filter_detections`** — which detections the scoped view keeps, one call per batch.
 
@@ -405,9 +401,9 @@ Views are told apart by their tips: each view's anchors (`is_anchor`), or every 
 
 ## `prepare.lua`
 
-`spatial_branch` (drop presence-only, promote children) and `ensure_spatial_anchor` (largest spatial object if none is a tip).
+The Spatial objects (all of them when none is Spatial), one marked `is_anchor`: the marked one, else the largest. A dropped node's Spatial descendants move up, keeping their place on the board.
 
-**Input:** `{ "op": "spatial_branch"|"ensure_spatial_anchor"|"prepare", "objects": [ /* ReferenceObject[] */ ] }`
+**Input:** `{ "objects": [ /* ReferenceObject[] */ ] }`
 
 **Output:** `{ "objects": [ /* ReferenceObject[] */ ] }`.
 
@@ -425,7 +421,7 @@ A profile's placements, the project's components and the class catalog, turned i
 
 ## Session ops — `session_host.lua`
 
-Every live-session decision a client used to make: the verdict it shows, OCR settle, zone latch, the settle gate, completion, the next still, the anchor search and router completion. Hosts compose the `session` bundle of `lua/bundles.json` (its `wrap` modules as locals in that order, then `session_host.lua`) (Rust: `registrator::run_session_op`; desktop: Tauri `session_op`; iOS: `SessionOps`). Clients keep the counters each op hands back and paint the answer; they decide nothing.
+Every live-session decision a client used to make: the verdict it shows, OCR settle, zone latch, the settle gate, completion, the next still, the anchor search and router completion. Hosts compose the `session` bundle of `lua/bundles.json` (its `wrap` modules as locals in that order, then `session_host.lua`) (Rust: `registrator::run_session_op`; Inventor Space: `inventor_live::session_op` / `LiveSession`; iOS: `SessionOps`). Clients keep the counters each op hands back and paint the answer; they decide nothing.
 
 **Input (JSON text):** `{ "module": "verdict"|"session"|"zones"|"zone"|"ocr"|"extras"|"view"|"report"|"populate"|"detect", "op": "<name>", "args": { ... }, "keep"?: ["<arg>", …] }`. `null` reads as absent. The args named in `keep` are not sent: the op gets what it returned under those names last time in this VM, and they stay in it instead of being returned; a failed op keeps what was kept before. A host that calls one VM for a whole run (Rust: `registrator::SessionVm`) keeps the run ops' `state` and `window` this way.
 
@@ -437,16 +433,17 @@ Every live-session decision a client used to make: the verdict it shows, OCR set
 |----|------|--------|
 | `verdict.from_presence` | `presence` (Presence result), `lacks?` (live) | `{ verdict }` — a failed row of an object in `lacks` carries them; each of `extra_detections` is an `extra` row named by its `label` |
 | `verdict.from_spatial` | `spatial` (Validation result), `hold`, `lacks?` | `{ verdict, objects, hold }` — a matched row survives one soft fail |
-| `verdict.merge` | `presence?`, `spatial?`, `ocr_labels`, `needles`, `ocr` (`ocr.progress` args minus rows/needles) | `{ verdict, ocr }` — one row per object (also Presence-only: a part's class and text checks fold into one) by status rank, a part row winning a tie over its text row; OCR extras out, unsettled text misses `pending`. A failed row carries `lacks`: those its checks brought, else each missed check of a part whose checks name different detections (`why: "unseen"`) |
-| `verdict.lines` | `rows`, `objects: [{ id, routines }]` | `{ lines: [{ outcome: "pass"|"pending"|"fail", routine: "presence"|"spatial"|"both"|"absence"|"extra" }] }` aligned with `rows` — matched passes, pending (or no status) waits, any other status fails; an extra row is `extra`, another row its object's routines (`absence` for `absence_validate`, `both` for Presence and Spatial), `presence` when it runs neither or is unknown (`verdict_lines.lua`) |
+| `verdict.merge` | `presence?`, `spatial?`, `ocr_labels`, `needles`, `ocr` (`ocr.progress` args minus rows/needles) | `{ verdict, ocr }` — one row per object (also Presence-only: a part's class and text checks fold into one) by status rank, a part row winning a tie over its text row; Spatial's OCR extras out (a Presence one is a forbidden read and stays, failing the run), unsettled text misses `pending`. A failed row carries `lacks`: those its checks brought, else each missed check of a part whose checks name different detections (`why: "unseen"`) |
+| `verdict.lines` | `rows`, `objects: [{ id, routines, group?, wrapper? }]` | `{ lines: [{ outcome: "pass"|"pending"|"fail", routine: "presence"|"spatial"|"both"|"absence"|"extra", group?, group_outcome? }] }` aligned with `rows`; `group` is the object’s, else that of the wrapper whose zone the row landed in, `group_outcome` the worst of that group’s rows — matched passes, pending (or no status) waits, any other status fails; an extra row is `extra`, another row its object's routines (`absence` for `absence_validate`, `both` for Presence and Spatial), `presence` when it runs neither or is unknown (`verdict_lines.lua`) |
 | `ocr.progress` | `wants_ocr`, `engine_off`, `backend_ran`, `rows`, `needles`, `read_labels`, `box_ticks`, `empty_ticks` | `{ ready, tick_finished, has_match, reads_expected, read_hits, box_ticks, empty_ticks }` |
 | `ocr.drop_stale` | `frames`, `live_labels`, `needles`, `ocr_ticked` | `{ frames }` |
 | `ocr.text_reads` | `mode` (`frame` · `window` · `view`), `reads`, `frames`, `pool`, `needles` | `{ reads, pool }` — the reads Presence scores: `window` adds expected text read in the window's frames, `view` adds expected text kept in `pool` since the view began. The host keeps `pool` and empties it when the view changes |
-| `zones.latch` | `holds`, `visible`, `verdict` | `{ holds: [{ object_id, pass, rows }] }` |
+| `zones.latch` | `holds`, `visible`, `verdict`, `seen?` (handed back), `agree?` (1), `zone_ids?` | `{ holds: [{ object_id, pass, rows }], seen }` — a visible zone locks once its settled parts said the same `agree` times |
 | `zones.compose` | `zone_ids`, `live`, `holds`, `visible` | `{ verdict, zones: [{ object_id, matched, total, pending }] }`; each member row wears `zone`, the object id of the tip whose zone it landed in |
 | `zone.hits` | `objects: [{ id, boundary: { x, y, width, height }, rotation?, children? }]`, `zones: [{ object_id, points: [{ x, y }] }]` | `{ hits: [{ id, zones: [object_id] }] }`: each placement and the zones whose polygon holds its whole box; placements in none are left out |
 | `zones.latch_rows` | `verdict?`, `latched` | `{ verdict?, latched: [Row] }`: a part matched on the still keeps its matched row; surplus is never latched; the host drops `latched` when the still changes |
 | `session.settle` | `verdict`, `published`, `candidate`, `hits`, `dirty`, `readings` | `{ publish, candidate, hits, fingerprint }` |
+| `session.readings_ready` | `ocr_done`, `want_spatial`, `spatial_scored`, `want_presence`, `presence_scored` | `{ ready }` — every engine asked for has finished its tick |
 | `session.completion` | `verdict`, `zoned`, `zone_holds`, `zone_count`, `multi_view`, `view_done`, `views_left`, `done_results`, `ticks_on_view`, `fail_ticks`, `window_frames`, `fail_frames`, `tick_ms`, `await?`, `finish?` | `{ action: "none"|"view"|"finish", result?, view_result?, fail_ticks }` — `await` (the still's view is in await mode) never ends the still; `finish` (the operator pressed Finish) ends it now with the `stop` result; on a multi-view still nothing fails it, surplus included, until it has settled (`ticks_on_view`) |
 | `session.next_view` | `proposals`, `proposal`, `window_frames`, `tick_ms` | `{ proposals, adopt? }` |
 | `session.anchor_search` | `ticks`, `fail_frames`, `tick_ms` | `{ ticks, missing }` |
@@ -454,12 +451,13 @@ Every live-session decision a client used to make: the verdict it shows, OCR set
 | `session.switch_wait` (`session_switch.lua`) | `delay` (s), `t` (s), `running`, `reads` (this tick: `kind`, `label`, `class_id?`, `vision_model_id?`), `expected` (expected objects), `needles`, `state?` (handed back) | `{ state, stop, due, clear, progress }` — only reads of an expected class or text count; once a running run has seen one, `delay` with none sets `clear` and `stop` (the run ends, its verdicts kept); a finished run clears the same way; once clear, `due` on the first read that counts, never on the timer; `progress` (0–1) is how much of `delay` has passed clear; `delay` 0 never stops or starts |
 | `session.ticks_for_frames` | `frames`, `tick_ms` | `{ ticks }` — phone frames (12 fps) as ticks, never under two |
 | `session.stop` | `verdict?` | `{ result }` — a manual stop passes only on a complete pass |
-| `session.overall` | `run?`, `view_results` | `{ result }` — completion's run wins, else fail when any view failed |
+| `session.run_stop` | `verdict?` (the one shown), `on_view?`, `views: [view_id]`, `done: [{ view_id, result }]` | `{ result }` — the operator stops the run: over several views it passes only when every one was seen and passed (kept, or on camera with a complete pass); else as `session.stop` |
+| `session.standing` | `result?`, `verdict?`, `on_view?`, `views`, `done` | `{ result? }` — what a run kept now is kept with: its `result` once over; else `fail` when a view failed, `pass` when every view passed (one view: the shown verdict once final), absent while open |
 | `session.rescan` | `views_done: [{ view_id, result }]`, `phase`, `view_id?`, `verdict?`, `result?` | `{ failed, forget?, result? }` — failed when the run ended failed, a view finished failed, or the view on camera (`phase` `scored`) reads failed; then `forget` is the failed views in order, then that view once, and `result` clears; otherwise `result` stays |
 | `session.reads` | `state?`, `window?`, `run`, `rules`, `reads: [Det]`, `text_read`, `t` (s since the run began) | `{ state, window, done, score? }` — one tick's reads into the frame window (latest `rules.window` frames, stale text dropped, `text_reads` by `rules.text_reads`); `score = { frames, presence_detections, latched_view_id?, completed_view_ids, completed_zone_ids, spatial_hold? }` is the scorer's input; `done` once the run is over. `window` is handed back to this op only and starts over when a view restarts |
-| `session.tick` | `state`, `run`, `rules`, `scored = { presence, spatial, presence_verdict?, spatial_verdict?, spatial_hold?, view_id?, awaiting_view, awaiting_anchor, visible_zones }` | `{ state, snapshot }` — every step on the scorer's answer in order: next-view vote, view change, awaiting view, anchor search, merge, zones, latch, settle, completion |
+| `session.tick` | `state`, `run`, `rules`, `scored = { presence, spatial, presence_verdict?, spatial_verdict?, spatial_hold?, view_id?, awaiting_view, awaiting_anchor, visible_zones }` | `{ state, snapshot }` (`snapshot.standing` = `session.standing`; `snapshot.marks: [{ label, tone: "found"|"incorrect"|"wrong"|"unscored", row? }]` aligned with the last `reads`: the row each read is painted for — `matched_label` (else label) by `class_match.key`, a text row also a read holding its text; text rows take text reads only, class rows boxes only; missing and pending rows none) — every step on the scorer's answer in order: next-view vote, view change, awaiting view, anchor search, merge, zones, latch, settle, completion |
 | `session.finish` | `state`, `run`, `rules` | `{ state, snapshot }` — the operator's Finish ends a settled await still as an automatic completion would |
-| `session.stop_run` | `state`, `run` | `{ state, snapshot }` — the operator's Stop: `session.stop` on the shown verdict; a reopened run with no view adopted yet ends on `session.overall` of its kept views |
+| `session.stop_run` | `state`, `run` | `{ state, snapshot }` — the operator's Stop: `session.run_stop` on the run as it stands; a zoned run is judged on its zones, not its views |
 | `session.rescan_run` | `state`, `run` | `{ state, snapshot, forget? }` — `session.rescan`, then failed views and a failed end are dropped and the next view is awaited |
 | `session.reopen_run` | `state`, `run` | `{ state, snapshot }` — a finished run of several views (`reopenable`) opens again: every view keeps its result, the next view is awaited with none closed, and the first one adopted drops its result and is scanned over |
 | `extras.sticky` | `latched: [{ detection, misses }]`, `current` (registered extras), `seen?` (every detection of that label this tick) | `{ latched, detections }` — same-class IoU ≥ 0.2 clusters to the most confident box; a prior follows its IoU match, survives 3 misses only while its class is absent from `seen` (defaults to `current`), and drops once its class has current extras |
@@ -471,12 +469,18 @@ Every live-session decision a client used to make: the verdict it shows, OCR set
 | `report.no_anchor` | `objects`, `anchor_count` | `{ no_anchor }` — Spatial is on but nothing can anchor |
 | `report.summary` | `results: ["pass"|"fail"|"pending"|"scoring"]` | `{ result, passed, failed }` — a report's inspections together: fail once any failed, pass when there is one and all passed, else pending (`report_runs.lua`) |
 | `populate.place` | `detections: [{ label, confidence, x, y, width, height, rotation?, kind: "yolo"|"ocr", class_id? }]` (board units), `components: [{ id, name, class_ids, text_values }]`, `classes: [{ id, label, geometry? }]`, `placed?: [{ component_id, x, y, width, height }]` (the view's boxes), `counted?: [component_id]` (Presence on the view), `only?: [component_id]`, `picked?: [class_id]`, `none_picked?: bool`, `reads?: "yolo"|"ocr"|"all"`, `kind?: "spatial"|"presence"`, `areas?: [[{ x, y }]]` (board-unit polygons), `iou?` (0.5), `separate?: bool` | `{ placements: [{ component_id? , new?, x, y, width, height, rotation }], counts: [{ component_id?, new?, count }], new_components: [{ name, class_ids, text_values, width, height, geometry? }], skipped, duplicates, outside, unpicked, conflicts, out_of_area }` — with `areas`, a box (class or text) whose middle lies in none of them is dropped first and counted in `out_of_area`; class boxes collapse class-agnostically (NMS); a class box takes the text whose middle it holds; a box is the component with its text, else (no text) the one linked to its class, else the one named like it (for a class box, never one that only reads texts), else a new one made once per text or class, with its class's `geometry` when it has a class; a class box's class is the one its `class_id` names (none when no class has it), else the one labelled like it; `new` is a 1-based index into `new_components`; a catalog component's box overlapping one of its `placed` boxes by `iou` is dropped and counted in `duplicates`; with `only`, a box goes to the first of those whose texts hold its text, else the first linked to its class, nothing new is made, names do not count, and the rest count in `outside`; `reads: "yolo"` drops text boxes, `"ocr"` class boxes; with `picked`, a class box whose label is none of those classes is dropped first and counted in `unpicked` (text boxes are read as before); a `picked` holding none of `classes` picks every class, or none with `none_picked`; `kind: "presence"` places nothing and counts each component's boxes in `counts`; Spatial skips `counted` components and Presence components with `placed` boxes, each in `conflicts`; with `separate`, a box goes to the first component it is that is free (Spatial: holds no `placed` box; either: took no box earlier in the call), else to a new one of its own named after it and numbered past the names taken (`square`, `square 2`), Presence counting each so 1; a Spatial box overlapping a `placed` box of any of them is a duplicate, and with none free a box goes to the first under `only` and is a conflict when the first is held the other way |
+| `test.got` | `result`, `profile_id`, `views_done: [{ view_id, verdict?: { rows } }]`, `view_id?`, `verdict?: { rows }` | `{ result, profile_id, rows: [{ object_id?, zone?, label, status }] }` — what a test run got: the rows of every view it went through (finished ones, then the live one when not among them) that are neither matched nor pending; only an extra keeps its zone |
+| `test.judge` | `expected`, `member?`, `got` (each `{ result, profile_id?, rows }`), `known?: [object_id]` | `{ holds, differences: [{ kind: "profile", expected, got? } | { kind: "row", label, got, expected }] }` — `member` is the suite's test of the picked profile (router tests): it gives result and rows, `expected.profile_id` wins when set; rows of objects not in `known` expect nothing; a fail expecting no row takes any rows; zone-named rows match first; every moved status equals any other; `holds` = same result and no difference |
+| `frames.limits` | — | `{ window, miss_hold, view_dwell, next_view, anchor_timeout }`, each `{ min, max }`: what a count accepts (`frame_rules.lua`) |
+| `frames.resolve` | `platform: { window?, miss_hold?, miss_seconds? }`, `chosen: { <count>? }` | `{ platform, used }`, both a full set of the five counts: unsaved window and miss hold are 12, `miss_seconds` (×12, rounded) stands for an unsaved `miss_hold`, `view_dwell`/`next_view` follow the used window, `anchor_timeout` the used miss hold, `chosen` wins, everything held to `frames.limits` |
+| `compare.detections` | `frames: [{ ios: [Box], desktop: [Box] }]`, Box `{ label, confidence, x, y, width, height }` | `{ frames: [{ matched, mean_iou }], ios_detections, desktop_detections, matched_pairs, match_rate, mean_matched_iou }` — per frame the most confident device box takes the unused desktop box of its label it overlaps most (IoU ≥ 0.5); `match_rate` over the larger side (`log_compare.lua`) |
+| `view.preview_hold` | `phase`, `restarted` | `{ hold }` — a relayed live preview keeps its first `latched` verdict until the run is restarted (`session_view.lua`) |
 | `detect.collapse` | `boxes: [{ x, y, width, height, confidence, kind?, corners? }]` (one space, top-left), `iou?` (0.45) | `{ keep: [bool] }` aligned with `boxes` — across models one object keeps its most confident box: a box whose IoU with a kept one exceeds `iou` drops, whatever the classes, unless it is under half that box's area with its centre inside; `corners` stand for the box by their bounds; text boxes (`kind` `ocr` / `ocr:…`) always stay |
 | `detect.class_ids` | `catalog: [{ label, vision_model_id }]`, `detections: [{ label, vision_model_id }]` | `{ index: [n] }` aligned with `detections` — the 1-based position in `catalog` of the first class on the same model whose label has the same `class_match.key` (case, outer space and space vs `_` ignored: `a_1 lower` is `a_1_lower`), `0` for none; one call per detect request, every model's boxes and catalogs together (server `POST /detect`: `registrator::catalog_class_ids`) |
 
 `ReportEntry` = `{ id, name, bucket: "ok"|"missed"|"incorrect_object"|"misplaced"|"extra"|"incorrect_values", mismatches: [{ expected, seen?, delta_mm?, delta_deg? }], routine?: "presence"|"spatial"|"both", confidence?, matched_label?, zone_owner?, zone_hex?, is_zone_tip }`. `report.build` merges Presence and Spatial rows (a shared id keeps the Spatial outcome), adds missing text rows and catalog-named extras, promotes overlay failures, then splits rows by zone. `sections` = `[{ id, zone, hex?, entries }]` — `entries` are 1-based indexes into `entries`, zones first, then `other` and `extra`.
 
-Run ops (`session_run.lua`): `state` and `window` are opaque — hosts hand back what the last op returned. `run` = `{ needles, zone_ids, views: [{ id, await }], presence, spatial, objects: [{ id, routines }] }`; `rules` = `{ window, miss_hold, view_dwell, next_view, anchor_timeout, finish, text_reads: "frame"|"window"|"view" }`; `snapshot` = `{ phase: "reading"|"awaiting_view"|"next_view"|"searching_anchor"|"anchor_missing"|"scored", verdict?, view_id?, views_done: [{ view_id, result, verdict?, took? }], result?, took?, finishable, rescannable, reopenable }`, each shown row stamped with its `verdict.lines` outcome and routine.
+Run ops (`session_run.lua`): `state` and `window` are opaque — hosts hand back what the last op returned. `run` = `{ needles, zone_ids, views: [{ id, await }], presence, spatial, objects: [{ id, routines, group?, wrapper? }] }`; `rules` = `{ window, miss_hold, view_dwell, next_view, anchor_timeout, finish, text_reads: "frame"|"window"|"view" }`; `snapshot` = `{ phase: "reading"|"awaiting_view"|"next_view"|"searching_anchor"|"anchor_missing"|"scored", verdict?, view_id?, views_done: [{ view_id, result, verdict?, took? }], result?, took?, finishable, rescannable, reopenable }`, each shown row stamped with its `verdict.lines` outcome, routine, group and group outcome.
 
 ## `registration.lua` `register_with`
 

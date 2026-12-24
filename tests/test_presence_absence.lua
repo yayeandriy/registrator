@@ -4,9 +4,10 @@
 local script_dir = (arg[0]):match("(.*/)")
 local h = dofile(script_dir .. "presence_helpers.lua")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(script_dir .. "../lua/json.lua")
+local helpers = dofile(script_dir .. "helpers.lua")
+local json = helpers.json
 local compose = dofile(script_dir .. "compose.lua")
-local kit = dofile(script_dir .. "../lua/kit.lua")
+local kit = compose.load("kit")
 local run, find_object, VISION = h.run, h.find_object, h.VISION
 
 local COUNTED = "aaaaaaaa-0000-4000-8000-000000000001"
@@ -70,11 +71,11 @@ t.eq(find_object(text_clean.objects, BANNED, "ocr").status, "matched", "no read:
 
 -- The live pipeline keeps that read through its strips.
 local live = compose.load("live")
-local scored = json.decode(json.encode(live({
+local scored = helpers.wire(live({
     expected = { counted, text_only },
     frames = { { detections = { box("screw", 0.1), read } } },
     presence = true,
-})))
+}))
 t.eq(scored.presence.extra, 1, "live keeps the absent part's read as an extra")
 
 -- Kit: a profile of only absent parts still runs Presence.
@@ -110,12 +111,52 @@ local views = {
     placed("aaaaaaaa-0000-4000-8000-00000000000c", B, "nut", "presence_validate"),
 }
 local function scope(label)
-    return json.decode(json.encode(inspect_view({
+    return helpers.wire(inspect_view({
         op = "scope", objects = views, detections = { { label = label, confidence = 0.9 } },
-    })))
+    }))
 end
 t.ok(scope("square").awaiting_view, "the absent part's class does not pick its view")
 t.eq(scope("bolt").view_id, A, "the view's counted part still does")
+
+-- A forbidden text read on the part fails the run, not only its row: the
+-- live result goes through the verdict to `session.tick`.
+local live, host = compose.load("live"), compose.load("session")
+local call = helpers.caller(host)
+local tree = {
+    part(COUNTED, "presence_validate", {}, { "A11" }),
+    part(BANNED, "absence_validate", {}, { "X04" }),
+}
+local reads = { box("A11", 0.1), box("X04", 0.5) }
+reads[1].kind, reads[2].kind = "ocr", "ocr"
+local presence = helpers.wire(
+    live({ expected = tree, presence = true, frames = { { t = 0, detections = reads } } })).presence
+local verdict = call("verdict", "from_presence", { presence = presence, expected = tree }).verdict
+local run_args = {
+    needles = { "A11", "X04" }, zone_ids = {}, views = { { id = "v" } }, presence = true,
+    spatial = false, objects = tree,
+}
+local rules = {
+    window = 3, miss_hold = 3, view_dwell = 8, next_view = 8, anchor_timeout = 3,
+    finish = true, text_reads = "frame",
+}
+local state, snapshot
+for tick = 0, 8 do
+    local read = call("session", "reads",
+        { state = state, run = run_args, rules = rules, reads = reads, text_read = true, t = tick * 0.1 })
+    if read.done then
+        break
+    end
+    local out = call("session", "tick", {
+        state = read.state, run = run_args, rules = rules,
+        scored = {
+            presence = true, spatial = false, presence_verdict = verdict, view_id = "v",
+            awaiting_view = false, awaiting_anchor = false, visible_zones = {},
+        },
+    })
+    state, snapshot = out.state, out.snapshot or snapshot
+end
+t.eq(snapshot.verdict.result, "fail", "a forbidden text in view fails the verdict")
+t.ok(snapshot.result ~= "pass", "and never passes the run")
 
 if not t.summary("presence_absence") then
     os.exit(1)

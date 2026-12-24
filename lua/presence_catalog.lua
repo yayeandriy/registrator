@@ -104,7 +104,7 @@ function presence_catalog.extras(unclaimed, catalog, ocr_detections)
             table.insert(groups[key].comps, comp)
         end
     end
-    table.sort(order, function(a, b)
+    order = tables.sorted(order, function(a, b)
         return #groups[a].classes > #groups[b].classes
     end)
 

@@ -11,7 +11,7 @@ Every algorithm here is written exactly once, in `lua/`, and is meant to run **b
 - `lua/registration.lua`, `lua/validation.lua`, `lua/presence_validator.lua`, `lua/presence_latch.lua`, `lua/accumulator.lua`, `lua/zone.lua`, `lua/live.lua` (`live_strip.lua` / `live_spatial.lua` / `live_window.lua` / `live_zoned_dets.lua` / `live_zoned.lua`), `lua/inspect_view.lua`, `lua/prepare.lua` — the algorithms. Each file's own header comment is the authoritative spec; `SCHEMA.md` is a field-level index into them.
 - `lua/verdict.lua`, `lua/ocr_window.lua`, `lua/session.lua`, `lua/session_zones.lua`, dispatched by `lua/session_host.lua` — the live-session policy (shown verdict, OCR settle, zone latch, settle gate, completion, next still, anchor search, router completion). Clients only keep the counters these ops return and paint the answer.
 - `lua/json.lua` — a small dependency-free JSON encode/decode for hosts with no native Lua-table marshaling (the Swift host), and the JSON-text boundary of `session_host.lua`, which both hosts call the same way.
-- `tests/` — a pure-Lua test suite (no Rust/Swift toolchain needed) exercising all three scripts across the same JSON-string boundary a real Swift host would use. Run with:
+- `tests/` — a pure-Lua test suite (no Rust/Swift toolchain needed) exercising the scripts across the same JSON-string boundary a real Swift host would use. Run with:
 
   ```bash
   lua5.4 tests/run_all.lua
@@ -26,7 +26,7 @@ git submodule add https://github.com/yayeandriy/registrator.git <path>
 git submodule update --init --recursive
 ```
 
-- `inventor-api`: `crates/registrator/src/*.rs` `include_str!` the scripts straight out of the submodule — one script per wrapper through `exec.rs`, and the session ops composed in `session.rs` (`run_session_op`). The desktop app (Tauri) links the same crate.
+- `inventor-api`: `crates/registrator/build.rs` turns `lua/bundles.json` into one script per bundle, straight from the submodule; the typed wrappers and `run_session_op` run them. Inventor Space links the same crate.
 - `inventor-apple`: the `Registrator` Swift package bundles a synced copy of `lua/` (`Vendor/registrator-lua`) and composes `session_host.lua` the same way in `SessionOps.swift`. The monorepo's `scripts/check-lua-parity` fails when that copy drifts.
 
 ## The rule

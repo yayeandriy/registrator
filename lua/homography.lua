@@ -260,11 +260,15 @@ function homography.inverse(t)
     })
 end
 
--- Frame point → board point through `hinv` (from `homography.inverse`).
+-- Frame point → board point through `hinv` (from `homography.inverse`);
+-- nil, nil at the horizon.
 function homography.unapply(hinv, fx, fy)
     local bx = hinv[1][1] * fx + hinv[1][2] * fy + hinv[1][3]
     local by = hinv[2][1] * fx + hinv[2][2] * fy + hinv[2][3]
     local w = hinv[3][1] * fx + hinv[3][2] * fy + hinv[3][3]
+    if math.abs(w) < 1e-12 then
+        return nil, nil
+    end
     return bx / w, by / w
 end
 

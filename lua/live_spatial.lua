@@ -1,260 +1,48 @@
--- Live spatial window (global): register → consensus → accumulate → validate.
--- Concatenated after live_strip.lua. Uses registration/accumulator/validation/
--- layout/ruller/zone as chunk locals.
-
-local function walk_anchor_ids(object, ids)
-    if object.is_anchor then
-        ids[#ids + 1] = tostring(object.id or "")
-    end
-    for _, child in ipairs(object.children or {}) do
-        walk_anchor_ids(child, ids)
-    end
-end
-
-local function anchor_ids(object)
-    local ids = {}
-    walk_anchor_ids(object, ids)
-    return ids
-end
-
-local function all_anchor_id_set(expected)
-    local set = {}
-    for _, o in ipairs(expected or {}) do
-        for _, id in ipairs(anchor_ids(o)) do
-            set[id] = true
-        end
-    end
-    local list = {}
-    for id in pairs(set) do
-        list[#list + 1] = id
-    end
-    return list
-end
+-- Live spatial trees, placeholders and frame transforms. Concatenated after
+-- live_strip.lua. Uses registration/accumulator/validation/layout/ruller/
+-- zone as chunk locals.
 
 local function strip_settled_anchor_presence(result, expected)
-    local kept = {}
-    for _, o in ipairs(result.objects or {}) do
-        if not o.is_anchor then
-            kept[#kept + 1] = o
-        end
-    end
-    result.objects = kept
-    local tip_labels = tree_class_labels(zone.filter_keep(expected, all_anchor_id_set(expected)))
-    local extras = {}
-    for _, d in ipairs(result.extra_detections or {}) do
-        local key = tostring(d.label or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-        if not tip_labels[key] then
-            extras[#extras + 1] = d
-        end
-    end
-    result.extra_detections = extras
-    local matched = 0
-    for _, o in ipairs(result.objects) do
-        if o.status == "matched" then
-            matched = matched + 1
-        end
-    end
-    result.matched = matched
-    result.total = #result.objects
-    result.extra = #extras
-    if result.total == 0 then
-        result.score = 0.0
-    else
-        result.score = matched / result.total
-    end
+    local tip_labels = object_tree.class_keys(expected, is_anchor)
+    strip_tip_class_extras(result, tip_labels)
+    strip_settled_anchor_spatial(result)
 end
 
-local function anchor_class_labels(tree)
-    local out = {}
-    local function walk(nodes)
-        for _, object in ipairs(nodes or {}) do
-            if object.is_anchor then
-                for _, c in ipairs(object.yolo_classes or {}) do
-                    local key = tostring(c or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-                    if key ~= "" then
-                        out[key] = true
-                    end
-                end
-            end
-            walk(object.children)
-        end
-    end
-    walk(tree)
-    return out
+local function spatial_only_tree(expected)
+    return object_tree.keep(expected, has_spatial)
 end
 
-local spatial_only_tree
-local function promote_spatial_children(objects, origin_x, origin_y)
-    local out = {}
-    for _, o in ipairs(objects or {}) do
-        local b = o.boundary or {}
-        local x = origin_x + (b.x or 0)
-        local y = origin_y + (b.y or 0)
-        if has_spatial(o) then
-            local copy = tables.copy(o)
-            copy.boundary = { x = x, y = y, width = b.width, height = b.height }
-            copy.children = spatial_only_tree(o.children)
-            out[#out + 1] = copy
-        else
-            for _, kid in ipairs(promote_spatial_children(o.children, x, y)) do
-                out[#out + 1] = kid
-            end
-        end
-    end
-    return out
+local function drop_anchors(nodes)
+    return object_tree.keep(nodes, function(o)
+        return not o.is_anchor
+    end)
 end
 
-spatial_only_tree = function(expected)
-    local out = {}
-    for _, o in ipairs(expected or {}) do
-        if has_spatial(o) then
-            local copy = tables.copy(o)
-            copy.children = spatial_only_tree(o.children)
-            out[#out + 1] = copy
-        else
-            local b = o.boundary or {}
-            for _, kid in ipairs(promote_spatial_children(o.children, b.x or 0, b.y or 0)) do
-                out[#out + 1] = kid
-            end
-        end
-    end
-    return out
-end
-
-local function missing_row(o)
-    return {
-        id = o.id,
-        yolo_classes = o.yolo_classes or {},
-        ocr_values = o.ocr_values or {},
-        is_anchor = o.is_anchor and true or false,
-        status = "missing",
-        matched_label = nil,
-        matched_confidence = nil,
-        delta_position = nil,
-        delta_rotation = nil,
-        matched_x = nil,
-        matched_y = nil,
-        matched_width = nil,
-        matched_height = nil,
-    }
-end
-
+-- Every Spatial placement of `tree`, unmatched: nothing registered it yet.
 local function missing_spatial_placeholder(tree)
     local objects = {}
-    local function walk(nodes)
-        for _, o in ipairs(nodes or {}) do
-            if has_spatial(o) then
-                objects[#objects + 1] = missing_row(o)
-            end
-            walk(o.children)
+    object_tree.walk(tree, function(o)
+        if has_spatial(o) then
+            objects[#objects + 1] = {
+                id = o.id,
+                yolo_classes = o.yolo_classes or {},
+                ocr_values = o.ocr_values or {},
+                is_anchor = o.is_anchor and true or false,
+                status = "missing",
+            }
         end
-    end
-    walk(tree)
-    return {
-        objects = objects,
-        extra_detections = {},
-        score = 0.0,
-        matched = 0,
-        total = #objects,
-        extra = 0,
-    }
-end
-
-local function missing_presence_placeholder(expected)
-    local objects = {}
-    local function walk(nodes)
-        for _, o in ipairs(nodes or {}) do
-            local classes = {}
-            for _, c in ipairs(o.yolo_classes or {}) do
-                if type(c) == "string" and c:match("%S") then
-                    classes[#classes + 1] = c
-                end
-            end
-            local texts = {}
-            for _, v in ipairs(o.ocr_values or {}) do
-                if type(v) == "string" and v:match("%S") then
-                    texts[#texts + 1] = v
-                end
-            end
-            local yolo_expected = #classes > 0 and (has_presence(o) or not has_spatial(o))
-            local ocr_expected = #texts > 0
-            if yolo_expected then
-                objects[#objects + 1] = {
-                    id = o.id,
-                    yolo_classes = classes,
-                    ocr_values = {},
-                    is_anchor = o.is_anchor and true or false,
-                    presence = true,
-                    status = "missing",
-                    match_kind = "yolo",
-                }
-            end
-            if ocr_expected then
-                for _, text in ipairs(texts) do
-                    objects[#objects + 1] = {
-                        id = o.id,
-                        yolo_classes = {},
-                        ocr_values = { text },
-                        is_anchor = o.is_anchor and true or false,
-                        presence = has_presence(o),
-                        status = "missing",
-                        match_kind = "ocr",
-                    }
-                end
-            end
-            if has_presence(o) and not yolo_expected and not ocr_expected then
-                objects[#objects + 1] = {
-                    id = o.id,
-                    yolo_classes = classes,
-                    ocr_values = texts,
-                    is_anchor = o.is_anchor and true or false,
-                    presence = true,
-                    status = "missing",
-                }
-            end
-            walk(o.children)
-        end
-    end
-    walk(expected)
-    return {
-        objects = objects,
-        extra_detections = {},
-        score = 0.0,
-        matched = 0,
-        total = #objects,
-        extra = 0,
-    }
-end
-
-local function walk_is_anchor(nodes)
-    for _, o in ipairs(nodes or {}) do
-        if o.is_anchor or walk_is_anchor(o.children) then
-            return true
-        end
-    end
-    return false
+    end)
+    return spatial.envelope(objects, {})
 end
 
 local function anchor_expected(spatial_expected, zones)
-    if #zone.usable_zones(zones) >= 2 then
-        return true
-    end
-    return walk_is_anchor(spatial_expected)
+    return #zone.usable_zones(zones) >= 2 or object_tree.any(spatial_expected, is_anchor)
 end
 
-local function shift_tree(tree, dx, dy)
+local function shift_tree(nodes, dx, dy)
     local out = {}
-    for _, object in ipairs(tree or {}) do
-        local copy = tables.copy(object)
-        local b = object.boundary or {}
-        copy.boundary = {
-            x = (b.x or 0) + dx,
-            y = (b.y or 0) + dy,
-            width = b.width,
-            height = b.height,
-        }
-        copy.children = object.children
-        out[#out + 1] = copy
+    for i, object in ipairs(nodes or {}) do
+        out[i] = object_tree.moved(object, dx, dy)
     end
     return out
 end
@@ -294,24 +82,14 @@ local function transform_agrees(a, b)
     return dt < 0.12
 end
 
+-- The frame transform most others agree with. `ts` is one entry per frame,
+-- `false` where the frame did not register.
 local function consensus_transform(ts)
     local vals = {}
-    if type(ts) ~= "table" then
-        return nil
-    end
-    local n = 0
-    for i = 1, 256 do
-        local t = ts[i]
-        if t == nil then
-            break
-        end
-        n = i
+    for _, t in ipairs(ts) do
         if type(t) == "table" and t.tx ~= nil then
             vals[#vals + 1] = t
         end
-    end
-    if #vals == 0 then
-        return nil
     end
     local best_i, best_n = 1, 0
     for i = 1, #vals do

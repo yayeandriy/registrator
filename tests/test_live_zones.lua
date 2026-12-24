@@ -7,11 +7,10 @@ local compose = dofile(script_dir .. "compose.lua")
 local root = script_dir .. "../"
 local live = compose.load("live")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(root .. "lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 
-local function round(v)
-    return json.decode(json.encode(v))
-end
+local round = h.wire
 
 local TIP = "bbbbbbbb-0000-4000-8000-000000000001"
 local INSIDE = "bbbbbbbb-0000-4000-8000-000000000002"

@@ -3,9 +3,8 @@
 local function zone_candidates(tip, detections, tip_labels, keep_fn)
     local out = { tip }
     for _, det in ipairs(detections or {}) do
-        local key = tostring(det.label or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
-        if not tip_labels[key] and not is_ocr_kind(det.kind) then
-            if keep_fn((det.x or 0) + (det.width or 0) * 0.5, (det.y or 0) + (det.height or 0) * 0.5) then
+        if not tip_labels[class_match.key(det.label)] and not text.is_ocr(det.kind) then
+            if keep_fn(boxes.center(det)) then
                 out[#out + 1] = det
             end
         end
@@ -18,7 +17,7 @@ end
 local function zone_reads(detections, keep_fn)
     local out = {}
     for _, det in ipairs(detections or {}) do
-        if is_ocr_kind(det.kind) and keep_fn((det.x or 0) + (det.width or 0) * 0.5, (det.y or 0) + (det.height or 0) * 0.5) then
+        if text.is_ocr(det.kind) and keep_fn(boxes.center(det)) then
             out[#out + 1] = det
         end
     end
@@ -45,9 +44,8 @@ end
 local function take_tip_detection(detections, labels, claimed, tag)
     for index, det in ipairs(detections or {}) do
         if not claimed[index] then
-            local key = tostring(det.label or ""):gsub("^%s+", ""):gsub("%s+$", ""):lower()
             local own = tag and tostring(det.class_id or "") == tag or (tag == nil and not tagged(det.class_id))
-            if labels[key] and own then
+            if labels[class_match.key(det.label)] and own then
                 claimed[index] = true
                 return det
             end
@@ -58,16 +56,8 @@ end
 
 local function as_id_set(list)
     local set = {}
-    if type(list) ~= "table" then
-        return set
-    end
-    for _, id in ipairs(list) do
+    for _, id in ipairs(list or {}) do
         set[tostring(id)] = true
-    end
-    for k, v in pairs(list) do
-        if v == true and type(k) == "string" then
-            set[k] = true
-        end
     end
     return set
 end

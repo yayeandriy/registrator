@@ -2,6 +2,8 @@
 -- placement this tick scored matches. `member_ids` on the expected wrapper
 -- come from `kit.lua`. Whether a complex tip anchors is `wrapper.lua`'s:
 -- it binds only a box holding each of its parts.
+--
+-- Needs `tables` and `spatial`.
 
 local function status_of(objects, id)
     for _, o in ipairs(objects or {}) do
@@ -35,11 +37,7 @@ local function demote_list(list, id)
     local copy = {}
     for i, row in ipairs(list) do
         if tostring(row.id or "") == tostring(id) and is_matched(row.status) then
-            local r = {}
-            for k, v in pairs(row) do
-                r[k] = v
-            end
-            r.status = "missing"
+            local r = tables.copy(row, { status = "missing" })
             r.matched_label, r.matched_confidence = nil, nil
             copy[i] = r
         else
@@ -53,13 +51,9 @@ local function recount(result)
     if type(result) ~= "table" or type(result.objects) ~= "table" then
         return result
     end
-    local matched = 0
-    for _, o in ipairs(result.objects) do
-        if is_matched(o.status) then
-            matched = matched + 1
-        end
+    for k, v in pairs(spatial.envelope(result.objects, result.extra_detections or {})) do
+        result[k] = v
     end
-    result.matched, result.total = matched, #result.objects
     return result
 end
 

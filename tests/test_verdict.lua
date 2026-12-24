@@ -1,16 +1,14 @@
 -- Exercises `verdict.lua` (needs `ocr_window` and `verdict_lines` in scope).
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
-normalisator = dofile(script_dir .. "../lua/normalisator.lua")
-matcher = dofile(script_dir .. "../lua/matcher.lua")
-ocr_window = dofile(script_dir .. "../lua/ocr_window.lua")
-verdict_lines = dofile(script_dir .. "../lua/verdict_lines.lua")
-local verdict = dofile(script_dir .. "../lua/verdict.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
+local verdict = dofile(script_dir .. "compose.lua").modules(
+    "text", "tables", "routines", "normalisator", "matcher", "ocr_window", "verdict_lines", "verdict")
 local t = dofile(script_dir .. "asserts.lua")
 
 local function rt(v)
-    return json.decode(json.encode(v))
+    return h.wire(v)
 end
 
 -- Presence: counts decide, an incorrect object blocks pass.

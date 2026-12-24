@@ -12,7 +12,8 @@ local rules = report_rules
 local report_catalog = {}
 
 local function box_key(d)
-    return string.format("%s|%.4f|%.4f|%.4f|%.4f", d.label, d.x, d.y, d.width, d.height)
+    return string.format("%s|%.4f|%.4f|%.4f|%.4f", tostring(d.label or ""), d.x or 0, d.y or 0, d.width or 0,
+        d.height or 0)
 end
 
 local function same_label(d, class)
@@ -155,7 +156,7 @@ function report_catalog.extras(found, ocr, catalog, profile_keys)
                     for i, d in ipairs(p.inst) do
                         keys[i] = box_key(d)
                         claimed[keys[i]] = true
-                        conf = (conf == nil or d.confidence > conf) and d.confidence or conf
+                        conf = math.max(conf or 0, d.confidence or 0)
                     end
                     entries[#entries + 1] = {
                         id = "extra-" .. tostring(p.comp.id) .. "-" .. table.concat(keys, "|"),

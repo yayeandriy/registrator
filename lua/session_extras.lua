@@ -20,35 +20,11 @@ local extras = {}
 local IOU_MIN = 0.2
 local MAX_MISSES = 3
 
-
 -- One box per overlapping same-class cluster, most confident first.
 local function cluster(detections)
-    local order = {}
-    for i, d in ipairs(detections) do
-        order[i] = { d = d, i = i }
-    end
-    table.sort(order, function(a, b)
-        local ca, cb = a.d.confidence or 0, b.d.confidence or 0
-        if ca ~= cb then
-            return ca > cb
-        end
-        return a.i < b.i
+    return boxes.nms(detections, function(k, d)
+        return k.label == d.label and boxes.iou(k, d) >= IOU_MIN
     end)
-    local kept = {}
-    for _, item in ipairs(order) do
-        local d = item.d
-        local dup = false
-        for _, k in ipairs(kept) do
-            if k.label == d.label and boxes.iou(k, d) >= IOU_MIN then
-                dup = true
-                break
-            end
-        end
-        if not dup then
-            kept[#kept + 1] = d
-        end
-    end
-    return kept
 end
 
 function extras.sticky(input)

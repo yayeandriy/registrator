@@ -51,7 +51,7 @@ local function find_ocr_digit_assembly(ocr_detections, needle, region, claimed_o
     if #parts == 0 then
         return nil, nil
     end
-    table.sort(parts, function(a, b)
+    parts = tables.sorted(parts, function(a, b)
         if a.x ~= b.x then
             return a.x < b.x
         end
@@ -112,7 +112,7 @@ local function find_ocr_text_assembly(ocr_detections, needle, region, claimed_oc
     if #parts == 0 then
         return nil, nil
     end
-    table.sort(parts, function(a, b)
+    parts = tables.sorted(parts, function(a, b)
         if a.x ~= b.x then
             return a.x < b.x
         end

@@ -59,343 +59,200 @@
 -- None free, a box goes to the first with `only`, and is a conflict when
 -- the first is held the other way.
 --
--- Needs `zone` and `boxes` in scope: the hosts compose them ahead of this.
+-- Needs `text`, `boxes` and `populate_match` (with its `zone`).
 
 local populate = {}
+local match = populate_match
 
 local DEFAULT_IOU = 0.5
 
-local function trim(s)
-    if type(s) ~= "string" then
-        return ""
+-- `picked`, unless it names none of `classes` and `none_picked` is unset.
+local function picked_of(input)
+    local picked = input.picked
+    if picked == nil or input.none_picked then
+        return picked
     end
-    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
-local function key(s)
-    return (trim(s):upper():gsub("%s+", ""))
-end
-
-local function contains(list, value)
-    for _, v in ipairs(list or {}) do
-        if v == value then
-            return true
-        end
-    end
-    return false
-end
-
-
-local function nms(found, threshold)
-    local order = {}
-    for i, d in ipairs(found) do
-        order[i] = { d = d, i = i }
-    end
-    table.sort(order, function(a, b)
-        local ca, cb = a.d.confidence or 0, b.d.confidence or 0
-        if ca ~= cb then
-            return ca > cb
-        end
-        return a.i < b.i
-    end)
-    local kept = {}
-    for _, item in ipairs(order) do
-        local dup = false
-        for _, k in ipairs(kept) do
-            if boxes.iou(k, item.d) >= threshold then
-                dup = true
-                break
-            end
-        end
-        if not dup then
-            kept[#kept + 1] = item.d
-        end
-    end
-    return kept
-end
-
-local function already_placed(placed, component_id, box, threshold)
-    for _, p in ipairs(placed or {}) do
-        if p.component_id == component_id and boxes.iou(p, box) >= threshold then
-            return true
-        end
-    end
-    return false
-end
-
-local function inside(box, d)
-    local cx, cy = d.x + d.width / 2, d.y + d.height / 2
-    return cx >= box.x and cx <= box.x + box.width and cy >= box.y and cy <= box.y + box.height
-end
-
-local function in_areas(areas, d)
-    if areas == nil or #areas == 0 then
-        return true
-    end
-    local cx, cy = d.x + d.width / 2, d.y + d.height / 2
-    for _, points in ipairs(areas) do
-        if zone.point_in_zone(points, cx, cy) then
-            return true
-        end
-    end
-    return false
-end
-
--- A class box's class: the one its `class_id` names (the model's class
--- mapping), else the one labelled like it.
-local function class_of(d, classes)
-    local id = trim(tostring(d.class_id or ""))
-    local wanted = key(d.label)
-    for _, c in ipairs(classes or {}) do
-        if id ~= "" and c.id == id then
-            return c
-        end
-    end
-    if id ~= "" then
-        return nil
-    end
-    for _, c in ipairs(classes or {}) do
-        if key(c.label) == wanted then
-            return c
+    for _, class in ipairs(input.classes or {}) do
+        if match.contains(picked, class.id) then
+            return picked
         end
     end
     return nil
 end
 
--- Every component a box is, best first: those reading its text, else
--- (no text) those linked to its class; then those named like it, never,
--- for a class box, one that only reads texts.
-local function matching(components, text, class, name)
-    local out, seen = {}, {}
-    local function add(c)
-        if not seen[c] then
-            seen[c] = true
-            out[#out + 1] = c
-        end
-    end
-    for _, c in ipairs(components) do
-        if text ~= "" then
-            for _, t in ipairs(c.text_values or {}) do
-                if key(t) == key(text) then
-                    add(c)
-                end
-            end
-        elseif class ~= nil and contains(c.class_ids, class.id) then
-            add(c)
-        end
-    end
-    for _, c in ipairs(components) do
-        local reads_only = #(c.class_ids or {}) == 0 and #(c.text_values or {}) > 0
-        if key(c.name) == key(name) and not (class ~= nil and reads_only) then
-            add(c)
-        end
-    end
-    return out
-end
-
--- Of `only`, those reading the box's text, then those linked to its class.
-local function only_matching(components, only, text, class)
-    local out = {}
-    for _, c in ipairs(components) do
-        if contains(only, c.id) and text ~= "" then
-            for _, t in ipairs(c.text_values or {}) do
-                if key(t) == key(text) then
-                    out[#out + 1] = c
-                    break
-                end
+-- The boxes that count, the overlapping class boxes collapsed and the text
+-- boxes after them; why the others do not, tallied into `out`.
+local function sift(input, threshold, out)
+    local found, texts = {}, {}
+    local picked, reads = picked_of(input), input.reads or "all"
+    for _, d in ipairs(input.detections or {}) do
+        local ocr = text.is_ocr(d.kind)
+        if (ocr and reads == "yolo") or (not ocr and reads == "ocr") then
+            -- not read
+        elseif not match.in_areas(input.areas, d) then
+            out.out_of_area = out.out_of_area + 1
+        elseif text.trim(d.label) == "" then
+            out.skipped = out.skipped + 1
+        elseif ocr then
+            texts[#texts + 1] = d
+        else
+            local class = picked ~= nil and match.class_of(d, input.classes) or nil
+            if picked ~= nil and not (class ~= nil and match.contains(picked, class.id)) then
+                out.unpicked = out.unpicked + 1
+            else
+                found[#found + 1] = d
             end
         end
     end
-    for _, c in ipairs(components) do
-        if contains(only, c.id) and class ~= nil and contains(c.class_ids, class.id) then
-            out[#out + 1] = c
-        end
+    local kept = boxes.nms(found, function(k, d)
+        return boxes.iou(k, d) >= threshold
+    end)
+    for _, d in ipairs(texts) do
+        kept[#kept + 1] = d
     end
-    return out
+    return kept, texts
 end
 
--- `base`, else `base 2`, `base 3`…: the first no component is named.
-local function free_name(base, used)
-    local n = 2
-    if not used[key(base)] then
-        return base
+-- The text a box carries and its class.
+local function read_of(d, texts, classes)
+    if text.is_ocr(d.kind) then
+        return text.trim(d.label), nil
     end
-    while used[key(base .. " " .. n)] do
-        n = n + 1
+    local class = match.class_of(d, classes)
+    for _, t in ipairs(texts) do
+        if match.inside(d, t) then
+            return text.trim(t.label), class
+        end
     end
-    return base .. " " .. n
+    return "", class
+end
+
+-- One more box of the component `by` ("component_id" or "new") `id`.
+local function tally(run, by, id)
+    local k = by .. ":" .. tostring(id)
+    local entry = run.count_of[k]
+    if entry == nil then
+        entry = { count = 0 }
+        entry[by] = id
+        run.count_of[k] = entry
+        run.out.counts[#run.out.counts + 1] = entry
+    end
+    entry.count = entry.count + 1
+end
+
+-- The component a box goes to, and whether it is already placed.
+local function choose(run, placement, candidates)
+    if not run.separate then
+        return candidates[1], false
+    end
+    local existing, duplicate = nil, false
+    for _, c in ipairs(candidates) do
+        duplicate = duplicate
+            or (not run.presence and match.already_placed(run.input.placed, c.id, placement, run.threshold))
+        if existing == nil and not run.taken[c.id] and not match.contains(run.other, c.id) then
+            existing = c
+        end
+    end
+    local first = candidates[1]
+    if existing == nil and first ~= nil and (run.input.only ~= nil or match.contains(run.other, first.id)) then
+        existing = first
+    end
+    return existing, duplicate
+end
+
+-- The index of the new component a box is, made on its first box.
+local function new_component(run, d, name, read, class)
+    local k = match.key(name)
+    local index = not run.separate and run.by_key[k] or nil
+    if index == nil then
+        local named = run.separate and match.free_name(name, run.used) or name
+        run.used[match.key(named)] = true
+        local fresh = run.out.new_components
+        fresh[#fresh + 1] = {
+            name = named,
+            class_ids = class ~= nil and { class.id } or {},
+            text_values = read ~= "" and { read } or {},
+            width = d.width,
+            height = d.height,
+            geometry = class ~= nil and class.geometry or nil,
+        }
+        index = #fresh
+        run.by_key[k] = index
+    end
+    return index
+end
+
+-- Places or counts one box.
+local function take(run, d, read, class)
+    local out, only = run.out, run.input.only
+    local name = read ~= "" and read or text.trim(d.label)
+    local placement = { x = d.x, y = d.y, width = d.width, height = d.height, rotation = d.rotation or 0 }
+    local candidates = only ~= nil and match.only_matching(run.components, only, read, class)
+        or match.matching(run.components, read, class, name)
+    local existing, duplicate = choose(run, placement, candidates)
+    if duplicate then
+        out.duplicates = out.duplicates + 1
+        return
+    elseif existing == nil and only ~= nil then
+        out.outside = out.outside + 1
+        return
+    elseif existing ~= nil and match.contains(run.other, existing.id) then
+        out.conflicts = out.conflicts + 1
+        return
+    end
+    if existing == nil then
+        local index = new_component(run, d, name, read, class)
+        if run.presence then
+            return tally(run, "new", index)
+        end
+        placement.new = index
+    else
+        if not run.presence and match.already_placed(run.input.placed, existing.id, placement, run.threshold) then
+            out.duplicates = out.duplicates + 1
+            return
+        end
+        run.taken[existing.id] = true
+        if run.presence then
+            return tally(run, "component_id", existing.id)
+        end
+        placement.component_id = existing.id
+    end
+    out.placements[#out.placements + 1] = placement
 end
 
 function populate.place(input)
-    local threshold = tonumber(input.iou) or DEFAULT_IOU
-    local found, texts = {}, {}
-    local skipped, duplicates, outside, unpicked, out_of_area = 0, 0, 0, 0, 0
-    local only = input.only
-    local picked = input.picked
-    if picked ~= nil and not input.none_picked then
-        local any = false
-        for _, class in ipairs(input.classes or {}) do
-            any = any or contains(picked, class.id)
-        end
-        if not any then
-            picked = nil
-        end
-    end
-    local function is_picked(d)
-        local class = class_of(d, input.classes)
-        return class ~= nil and contains(picked, class.id)
-    end
-    local reads = input.reads or "all"
-    local presence = input.kind == "presence"
-    for _, d in ipairs(input.detections or {}) do
-        local ocr = d.kind == "ocr"
-        if (ocr and reads == "yolo") or (not ocr and reads == "ocr") then
-            -- not read
-        elseif not in_areas(input.areas, d) then
-            out_of_area = out_of_area + 1
-        elseif trim(d.label) == "" then
-            skipped = skipped + 1
-        elseif ocr then
-            texts[#texts + 1] = d
-        elseif picked ~= nil and not is_picked(d) then
-            unpicked = unpicked + 1
-        else
-            found[#found + 1] = d
-        end
-    end
+    local out = {
+        placements = {}, counts = {}, new_components = {},
+        skipped = 0, duplicates = 0, outside = 0, unpicked = 0, conflicts = 0, out_of_area = 0,
+    }
+    local run = {
+        input = input,
+        out = out,
+        threshold = tonumber(input.iou) or DEFAULT_IOU,
+        presence = input.kind == "presence",
+        separate = input.separate == true,
+        components = input.components or {},
+        count_of = {},
+        by_key = {},
+        taken = {},
+        used = {},
+    }
     local holders = {}
     for _, p in ipairs(input.placed or {}) do
         holders[#holders + 1] = p.component_id
     end
-    local other = presence and holders or (input.counted or {})
-    local conflicts = 0
-    local counts, count_of = {}, {}
-    local function tally(by, id)
-        local k = by .. ":" .. tostring(id)
-        local entry = count_of[k]
-        if entry == nil then
-            entry = { count = 0 }
-            entry[by] = id
-            count_of[k] = entry
-            counts[#counts + 1] = entry
-        end
-        entry.count = entry.count + 1
+    run.other = run.presence and holders or (input.counted or {})
+    for _, id in ipairs(run.presence and {} or holders) do
+        run.taken[id] = true
     end
-    local kept = nms(found, threshold)
-    for _, d in ipairs(texts) do
-        kept[#kept + 1] = d
+    for _, c in ipairs(run.components) do
+        run.used[match.key(c.name)] = true
     end
-
-    local components = input.components or {}
-    local fresh, by_key = {}, {}
-    local placements = {}
-    local separate = input.separate == true
-    local taken, used = {}, {}
-    for _, id in ipairs(presence and {} or holders) do
-        taken[id] = true
-    end
-    for _, c in ipairs(components) do
-        used[key(c.name)] = true
-    end
+    local kept, texts = sift(input, run.threshold, out)
     for _, d in ipairs(kept) do
-        local text, class = "", nil
-        if d.kind == "ocr" then
-            text = trim(d.label)
-        else
-            class = class_of(d, input.classes)
-            for _, t in ipairs(texts) do
-                if inside(d, t) then
-                    text = trim(t.label)
-                    break
-                end
-            end
-        end
-        local name = text ~= "" and text or trim(d.label)
-        local placement = {
-            x = d.x,
-            y = d.y,
-            width = d.width,
-            height = d.height,
-            rotation = d.rotation or 0,
-        }
-        local candidates = only ~= nil and only_matching(components, only, text, class)
-            or matching(components, text, class, name)
-        local existing = candidates[1]
-        local duplicate = false
-        if separate then
-            existing = nil
-            for _, c in ipairs(candidates) do
-                duplicate = duplicate
-                    or (not presence and already_placed(input.placed, c.id, placement, threshold))
-                if existing == nil and not taken[c.id] and not contains(other, c.id) then
-                    existing = c
-                end
-            end
-            local first = candidates[1]
-            if existing == nil and first ~= nil and (only ~= nil or contains(other, first.id)) then
-                existing = first
-            end
-        end
-        if duplicate then
-            duplicates = duplicates + 1
-            placement = nil
-        elseif existing == nil and only ~= nil then
-            outside = outside + 1
-            placement = nil
-        elseif existing ~= nil and contains(other, existing.id) then
-            conflicts = conflicts + 1
-            placement = nil
-        elseif existing ~= nil and presence then
-            tally("component_id", existing.id)
-            taken[existing.id] = true
-            placement = nil
-        elseif existing ~= nil then
-            if already_placed(input.placed, existing.id, placement, threshold) then
-                duplicates = duplicates + 1
-                placement = nil
-            else
-                placement.component_id = existing.id
-                taken[existing.id] = true
-            end
-        else
-            local k = key(name)
-            local index = not separate and by_key[k] or nil
-            if index == nil then
-                local named = separate and free_name(name, used) or name
-                used[key(named)] = true
-                fresh[#fresh + 1] = {
-                    name = named,
-                    class_ids = class ~= nil and { class.id } or {},
-                    text_values = text ~= "" and { text } or {},
-                    width = d.width,
-                    height = d.height,
-                    geometry = class ~= nil and class.geometry or nil,
-                }
-                index = #fresh
-                by_key[k] = index
-            end
-            if presence then
-                tally("new", index)
-                placement = nil
-            else
-                placement.new = index
-            end
-        end
-        if placement ~= nil then
-            placements[#placements + 1] = placement
-        end
+        take(run, d, read_of(d, texts, input.classes))
     end
-    return {
-        placements = placements,
-        counts = counts,
-        new_components = fresh,
-        skipped = skipped,
-        duplicates = duplicates,
-        outside = outside,
-        unpicked = unpicked,
-        conflicts = conflicts,
-        out_of_area = out_of_area,
-    }
+    return out
 end
 
 return populate

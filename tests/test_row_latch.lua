@@ -1,18 +1,14 @@
 -- `zones.latch_rows`: a part matched on the still on camera stays matched.
 
 local script_dir = (arg[0]):match("(.*/)")
-local lua_dir = script_dir .. "../lua/"
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(lua_dir .. "json.lua")
-
+local h = dofile(script_dir .. "helpers.lua")
 local host = dofile(script_dir .. "compose.lua").load("session")
 
+local call = h.module_caller(host, "zones")
+
 local function latch(v, latched)
-    return json.decode(host(json.encode({
-        module = "zones",
-        op = "latch_rows",
-        args = { verdict = v, latched = latched or {} },
-    })))
+    return call("latch_rows", { verdict = v, latched = latched or {} })
 end
 
 local function row(id, status, extra)

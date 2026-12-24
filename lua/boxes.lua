@@ -1,5 +1,10 @@
 -- Frame-space box geometry: `{ x, y, width, height }` boxes and
 -- `{ x1, y1, x2, y2 }` regions. Missing numbers read as 0. Pure math.
+--
+-- nms(list, same) — the boxes kept when the most confident goes first (ties
+-- by input order) and a box `same(kept, box)` is true for is dropped.
+--
+-- Needs `tables`.
 
 local boxes = {}
 
@@ -11,6 +16,22 @@ boxes.MIN_PAD = 0.025
 
 local function num(v)
     return tonumber(v) or 0
+end
+
+-- The image bounds of a mask quad (four `{ x, y }`), nil without one. A
+-- detection that carries a quad is taken by these, not by its own box,
+-- which a rotated mask leaves in its local frame.
+function boxes.quad_bounds(corners)
+    if type(corners) ~= "table" or #corners < 4 then
+        return nil
+    end
+    local x1, y1, x2, y2 = math.huge, math.huge, -math.huge, -math.huge
+    for i = 1, 4 do
+        local p = corners[i]
+        x1, y1 = math.min(x1, p.x), math.min(y1, p.y)
+        x2, y2 = math.max(x2, p.x), math.max(y2, p.y)
+    end
+    return { x = x1, y = y1, width = x2 - x1, height = y2 - y1 }
 end
 
 function boxes.center(d)
@@ -74,14 +95,36 @@ function boxes.region_center(region)
 end
 
 function boxes.iou(a, b)
-    local ix = math.min(a.x + a.width, b.x + b.width) - math.max(a.x, b.x)
-    local iy = math.min(a.y + a.height, b.y + b.height) - math.max(a.y, b.y)
+    local ax, ay, aw, ah = num(a.x), num(a.y), num(a.width), num(a.height)
+    local bx, by, bw, bh = num(b.x), num(b.y), num(b.width), num(b.height)
+    local ix = math.min(ax + aw, bx + bw) - math.max(ax, bx)
+    local iy = math.min(ay + ah, by + bh) - math.max(ay, by)
     if ix <= 0 or iy <= 0 then
         return 0
     end
     local inter = ix * iy
-    local union = a.width * a.height + b.width * b.height - inter
+    local union = aw * ah + bw * bh - inter
     return union > 0 and inter / union or 0
+end
+
+function boxes.nms(list, same)
+    local ranked = tables.sorted(list, function(a, b)
+        return num(a.confidence) > num(b.confidence)
+    end)
+    local kept = {}
+    for _, d in ipairs(ranked) do
+        local dup = false
+        for _, k in ipairs(kept) do
+            if same(k, d) then
+                dup = true
+                break
+            end
+        end
+        if not dup then
+            kept[#kept + 1] = d
+        end
+    end
+    return kept
 end
 
 return boxes

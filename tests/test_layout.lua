@@ -182,6 +182,18 @@ local by_class = lay({ with_ref("a", "c1", "pin"), ref_b }, { swapped_a, swapped
 t.eq(by_id(by_class, "a").matched_x, 20.0, "layout: a takes its class_id box, not the nearer one")
 t.eq(by_id(by_class, "b").matched_x, 0.0, "layout: b takes its class_id box")
 
+-- Two placements stacked on one spot are one part.
+local stacked = layout({
+    expected = { expected_obj("top", "pin-side", 0, 0, 10, 10), expected_obj("under", "pin-side", 0, 0, 10, 10) },
+    registered_detections = { det("pin-side", 0, 0, 10, 10) },
+    validation = validation({
+        expected = { expected_obj("top", "pin-side", 0, 0, 10, 10), expected_obj("under", "pin-side", 0, 0, 10, 10) },
+        registered_detections = { det("pin-side", 0, 0, 10, 10) },
+    }),
+})
+t.eq(stacked.total, 1, "stacked pins are one row")
+t.eq(stacked.matched, 1, "and it matches")
+
 if not t.summary("layout") then
     os.exit(1)
 end

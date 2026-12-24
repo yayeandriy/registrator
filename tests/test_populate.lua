@@ -1,9 +1,6 @@
 local script_dir = (arg[0]):match("(.*/)") or "./"
 local t = dofile(script_dir .. "asserts.lua")
-tables = dofile(script_dir .. "../lua/tables.lua")
-zone = dofile(script_dir .. "../lua/zone.lua")
-boxes = dofile(script_dir .. "../lua/boxes.lua")
-local populate = dofile(script_dir .. "../lua/populate.lua")
+local populate = dofile(script_dir .. "compose.lua").modules("text", "tables", "class_match", "object_tree", "zone", "boxes", "populate_match", "populate")
 
 local function box(label, x, y, w, h, extra)
     local d = { label = label, confidence = 0.9, x = x, y = y, width = w, height = h, kind = "yolo" }

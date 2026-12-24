@@ -1,9 +1,7 @@
 -- Exercises `ocr_window.text_reads`: which text reads Presence scores.
 
 local script_dir = (arg[0]):match("(.*/)")
-normalisator = dofile(script_dir .. "../lua/normalisator.lua")
-matcher = dofile(script_dir .. "../lua/matcher.lua")
-local ocr_window = dofile(script_dir .. "../lua/ocr_window.lua")
+local ocr_window = dofile(script_dir .. "compose.lua").modules("text", "tables", "normalisator", "matcher", "ocr_window")
 local t = dofile(script_dir .. "asserts.lua")
 
 local function ocr(label)
@@ -60,6 +58,13 @@ t.eq(ocr_window.hits("PОб.", "P06"), true, "cyrillic be read for six")
 t.eq(ocr_window.hits("04", "X04"), false, "a part of a code is not the code")
 local joint = ocr_window.text_reads({ mode = "window", reads = {}, frames = { { detections = { ocr("X04 P06") } } }, needles = codes })
 t.eq(labels(joint.reads), "X04 P06", "one joint read stands for both its codes")
+
+local grouped = ocr_window.progress({
+    wants_ocr = true,
+    needles = { "crab" },
+    rows = { { status = "matched", match_kind = "ocr:stamp", label = "A" } },
+})
+t.ok(grouped.has_match, "a grouped read kind counts as a read")
 
 if not t.summary("ocr_window") then
     os.exit(1)

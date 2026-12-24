@@ -4,7 +4,7 @@
 -- Needs, in scope and in order, every `wrap` module of the `session`
 -- bundle in `bundles.json`; the host concatenates them ahead of this file.
 --
--- Input:  { module = "verdict"|"session"|"zones"|"zone"|"ocr"|"extras"|"view"|"report"|"populate"|"detect",
+-- Input:  { module = "verdict"|"session"|"zones"|"zone"|"ocr"|"extras"|"view"|"report"|"populate"|"detect"|"test"|"frames"|"compare",
 --           op = "<name>", args = { ... } }
 --         as JSON text (Rust) or as the table `LuaVM` already decoded (Swift).
 -- Output: the op's result — JSON text for text input, a table otherwise.
@@ -26,7 +26,7 @@ local modules = {
     zones = session_zones,
     zone = {
         hits = function(args)
-            return zone.dispatch({ op = "hits", objects = args.objects, zones = args.zones })
+            return { hits = zone.zone_hits(args.objects, args.zones) }
         end,
     },
     ocr = ocr_window,
@@ -35,6 +35,9 @@ local modules = {
     report = report,
     populate = populate,
     detect = detect,
+    test = test_verdict,
+    frames = frame_rules,
+    compare = log_compare,
 }
 
 -- Any `json.lua` instance decodes `null` to its own empty sentinel whose
@@ -55,17 +58,6 @@ local function scrub(v)
     return v
 end
 
-local function copy(v)
-    if type(v) ~= "table" then
-        return v
-    end
-    local out = {}
-    for k, x in pairs(v) do
-        out[k] = copy(x)
-    end
-    return setmetatable(out, getmetatable(v))
-end
-
 local kept = {}
 
 local function dispatch(input)
@@ -81,7 +73,7 @@ local function dispatch(input)
     local args = input.args or {}
     local keep = input.keep or {}
     for _, name in ipairs(keep) do
-        args[name] = copy(kept[name])
+        args[name] = tables.deep(kept[name])
     end
     local out = fn(args)
     for _, name in ipairs(keep) do

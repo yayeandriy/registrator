@@ -14,25 +14,18 @@
 -- view. `yolo` is true once a part was judged by its classes, so the caller
 -- lists unclaimed boxes as extras.
 --
--- Needs `class_match`, `expected` and `presence_ocr`.
+-- Needs `text`, `routines`, `class_match`, `expected` and `presence_ocr`.
 
 local presence_absence = {}
 
-local ABSENCE = "absence_validate"
-
 function presence_absence.is_absent(o)
-    for _, r in ipairs(o.routines or {}) do
-        if r == ABSENCE then
-            return true
-        end
-    end
-    return false
+    return routines.has(o, routines.ABSENCE)
 end
 
 local function judged_by_classes(o)
     local model = o.vision_model_id
     if type(model) == "string" then
-        model = expected.trim(model) ~= "" and model or nil
+        model = text.trim(model) ~= "" and model or nil
     end
     return model ~= nil and #(o.yolo_classes or {}) > 0
 end
@@ -40,7 +33,7 @@ end
 local function seen_box(o, detections, claimed)
     for _, class in ipairs(class_match.expected_list(o)) do
         for _, d in ipairs(detections) do
-            if not claimed[d._idx] and not expected.is_ocr_kind(d.kind) and class_match.match(d, class) then
+            if not claimed[d._idx] and not text.is_ocr(d.kind) and class_match.match(d, class) then
                 return true
             end
         end

@@ -25,15 +25,11 @@ local function expected_refs(objects, out)
     return out
 end
 
-local function is_text(read)
-    return type(read.kind) == "string" and read.kind:lower() == "ocr"
-end
-
 -- Text counts when it reads an expected text, a box when it is an
 -- expected class; anything else on camera is background.
 local function looked_for(reads, refs, needles)
     for _, read in ipairs(reads or {}) do
-        if is_text(read) then
+        if text.is_ocr(read.kind) then
             for _, needle in ipairs(needles or {}) do
                 if ocr_window.hits(read.label, needle) then
                     return true

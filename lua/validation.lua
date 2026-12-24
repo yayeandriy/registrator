@@ -55,71 +55,6 @@
 -- never listed as extra — same rule as `presence_validator.lua`.
 -- Needs `expected`, `pose` and `spatial` (composed by `bundles.json`).
 
--- Two placements of the same class on the same box are one physical
--- part. A single detection used to match the first and leave the copy
--- "missing", painted on top of the part that was actually found.
-local function expectation_key(o)
-    local classes = {}
-    for _, c in ipairs(o.yolo_classes or {}) do
-        if expected.non_empty(c) then
-            table.insert(classes, string.lower(expected.trim(c)))
-        end
-    end
-    table.sort(classes)
-    if #classes > 0 then
-        return table.concat(classes, "\0")
-    end
-    local texts = {}
-    for _, t in ipairs(o.ocr_values or {}) do
-        if expected.non_empty(t) then
-            table.insert(texts, string.lower(expected.trim(t)))
-        end
-    end
-    table.sort(texts)
-    if #texts == 0 then
-        return ""
-    end
-    return "ocr\0" .. table.concat(texts, "\0")
-end
-
-local function same_stacked_part(a, b)
-    local key = expectation_key(a)
-    if key == "" or key ~= expectation_key(b) then
-        return false
-    end
-    local max_w = math.max(a.width or 0.0, b.width or 0.0, 1e-6)
-    local max_h = math.max(a.height or 0.0, b.height or 0.0, 1e-6)
-    if math.abs((a.width or 0.0) - (b.width or 0.0)) / max_w > 0.25 then
-        return false
-    end
-    if math.abs((a.height or 0.0) - (b.height or 0.0)) / max_h > 0.25 then
-        return false
-    end
-    local ax, ay = pose.center(a)
-    local bx, by = pose.center(b)
-    local diag = math.sqrt(max_w * max_w + max_h * max_h)
-    return pose.distance(ax, ay, bx, by) <= diag * 0.2
-end
-
-local function collapse_stacked(flat)
-    local kept = {}
-    for _, o in ipairs(flat) do
-        local stack = nil
-        for i, prev in ipairs(kept) do
-            if same_stacked_part(prev, o) then
-                stack = i
-                break
-            end
-        end
-        if not stack then
-            table.insert(kept, o)
-        elseif o.is_anchor and not kept[stack].is_anchor then
-            kept[stack] = o
-        end
-    end
-    return kept
-end
-
 -- Nearest same-class (or same-text) detection to this expected object's
 -- center among detections not yet claimed by another expected object.
 local function nearest_match(o, detections, claimed)
@@ -139,7 +74,7 @@ end
 
 local function validation(input)
     local thresholds = pose.thresholds(input.thresholds)
-    local expected_flat = collapse_stacked(expected.flatten(input.expected))
+    local expected_flat = spatial.placements(input.expected)
     local detections = spatial.tag(input.registered_detections)
 
     -- Claim same-class matches first (so neighbors don't steal each other),

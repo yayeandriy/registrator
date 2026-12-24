@@ -2,8 +2,11 @@
 -- filter_keep, frame slack. Mirrors the former Rust `zone.rs` tests.
 
 local script_dir = (arg[0]):match("(.*/)") or "./"
-tables = dofile(script_dir .. "../lua/tables.lua")
-local zone = dofile(script_dir .. "../lua/zone.lua")
+local compose = dofile(script_dir .. "compose.lua")
+local zone = compose.modules("tables", "class_match", "object_tree", "zone")
+local function hits(input)
+    return { hits = zone.zone_hits(input.objects, input.zones) }
+end
 local t = dofile(script_dir .. "asserts.lua")
 
 local function rect_zone(x0, y0, x1, y1)
@@ -46,6 +49,15 @@ local overlap = zone.zone_member_ids({ box_at("inner", 3, 3, 2, 2) }, { big, sma
 t.ok(not set_has(overlap[1], "inner"), "overlapping: not assigned to the large zone")
 t.ok(set_has(overlap[2], "inner"), "overlapping: assigned to the smallest zone")
 
+local many, order = {}, { "tip" }
+for i = 1, 12 do
+    many[#many + 1] = box_at("part-" .. i, i, i, 1, 1)
+    order[#order + 1] = "part-" .. i
+end
+many[#many + 1] = box_at("tip", 0, 0, 8, 8)
+local listed = zone.zone_member_ids(many, { zone_spec })
+t.eq(table.concat(listed[1], ","), table.concat(order, ","), "members: the tip, then placement order")
+
 local parent = {
     id = "parent",
     boundary = { x = 0, y = 0, width = 10, height = 10 },
@@ -67,29 +79,12 @@ t.eq(filtered[1].id, "kid", "filter_keep id")
 t.close(filtered[1].boundary.x, 1.0, 1e-9, "filter_keep promotes x")
 t.close(filtered[1].boundary.y, 1.0, 1e-9, "filter_keep promotes y")
 
-local a = {
-    id = "a",
-    boundary = { x = 0, y = 0, width = 4, height = 4 },
-    is_anchor = true,
-    children = {},
-}
-local b = {
-    id = "b",
-    boundary = { x = 10, y = 0, width = 4, height = 4 },
-    is_anchor = true,
-    children = {},
-}
-local sole = zone.with_sole_anchor({ a, b }, "a")
-t.ok(sole[1].is_anchor, "sole_anchor keeps a")
-t.ok(not sole[2].is_anchor, "sole_anchor clears b")
-
 t.ok(zone.polygon_in_frame(rect_zone(0.1, 0.1, 0.4, 0.5)), "in-frame polygon")
 t.ok(not zone.polygon_in_frame(rect_zone(-0.2, 0.1, 0.4, 0.5)), "left of frame")
 t.ok(not zone.polygon_in_frame(rect_zone(0.8, 0.1, 1.3, 0.5)), "right of frame")
 
 -- hits: every zone holding the whole box, nested boxes in board space.
-local hit_out = zone({
-    op = "hits",
+local hit_out = hits({
     objects = {
         { id = "pcb", boundary = { x = 10, y = 0, width = 30, height = 10 }, children = {
             { id = "chip", boundary = { x = 2, y = 2, width = 2, height = 2 } },

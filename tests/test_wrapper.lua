@@ -3,13 +3,11 @@
 
 local script_dir = (arg[0]):match("(.*/)") or "./"
 local root = script_dir .. "../"
-class_match = dofile(root .. "lua/class_match.lua")
-normalisator = dofile(root .. "lua/normalisator.lua")
-matcher = dofile(root .. "lua/matcher.lua")
-local wrapper = dofile(root .. "lua/wrapper.lua")
 local compose = dofile(script_dir .. "compose.lua")
+local wrapper = compose.modules("text", "tables", "class_match", "normalisator", "matcher", "expected", "wrapper")
 local live = compose.load("live")
-local json = dofile(root .. "lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local t = dofile(script_dir .. "asserts.lua")
 
 local MODEL = "2353bf0c-1d76-4d4d-a6ee-aa7287d725c0"
@@ -101,13 +99,13 @@ t.eq(labels(wrapper.detections({ part(CLASS) }, two)), "test_1_lower@0.5,X04@0.1
 t.eq(why({ yolo(0.1), two[3], two[4] }), "text:P06:outside", "the other code's share does not count for the first box")
 
 local function inspect(dets, routines)
-    return json.decode(json.encode(live({
+    return h.wire(live({
         expected = { part(CLASS, routines) },
         frames = { { t = 0, detections = dets } },
         presence = true,
         spatial = false,
         frame_aspect = 1,
-    })))
+    }))
 end
 
 local pass = inspect(scene).presence
@@ -125,13 +123,13 @@ local X04_ID = "aaaaaaaa-0000-4000-8000-000000000002"
 local function pair_inspect(dets)
     local x04 = part(CLASS)
     x04.id, x04.ocr_values = X04_ID, { "X04" }
-    return json.decode(json.encode(live({
+    return h.wire(live({
         expected = { x04, part(CLASS) },
         frames = { { t = 0, detections = dets } },
         presence = true,
         spatial = false,
         frame_aspect = 1,
-    }))).presence
+    })).presence
 end
 local function status_of(presence, id)
     for _, o in ipairs(presence.objects) do

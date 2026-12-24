@@ -2,19 +2,82 @@
 -- (global assignment): tagging, lock frames, scored / mismatched /
 -- missing rows, extras and the result envelope.
 --
--- Needs `class_match`, `expected` and `pose`.
+-- Needs `text`, `tables`, `class_match`, `expected` and `pose`.
 
 local spatial = {}
+
+-- Two placements of the same class on the same box are one physical
+-- part. A single detection used to match the first and leave the copy
+-- "missing", painted on top of the part that was actually found.
+local function expectation_key(o)
+    local classes = {}
+    for _, c in ipairs(o.yolo_classes or {}) do
+        if text.non_empty(c) then
+            table.insert(classes, string.lower(text.trim(c)))
+        end
+    end
+    table.sort(classes)
+    if #classes > 0 then
+        return table.concat(classes, "\0")
+    end
+    local texts = {}
+    for _, t in ipairs(o.ocr_values or {}) do
+        if text.non_empty(t) then
+            table.insert(texts, string.lower(text.trim(t)))
+        end
+    end
+    table.sort(texts)
+    if #texts == 0 then
+        return ""
+    end
+    return "ocr\0" .. table.concat(texts, "\0")
+end
+
+local function same_stacked_part(a, b)
+    local key = expectation_key(a)
+    if key == "" or key ~= expectation_key(b) then
+        return false
+    end
+    local max_w = math.max(a.width or 0.0, b.width or 0.0, 1e-6)
+    local max_h = math.max(a.height or 0.0, b.height or 0.0, 1e-6)
+    if math.abs((a.width or 0.0) - (b.width or 0.0)) / max_w > 0.25 then
+        return false
+    end
+    if math.abs((a.height or 0.0) - (b.height or 0.0)) / max_h > 0.25 then
+        return false
+    end
+    local ax, ay = pose.center(a)
+    local bx, by = pose.center(b)
+    local diag = math.sqrt(max_w * max_w + max_h * max_h)
+    return pose.distance(ax, ay, bx, by) <= diag * 0.2
+end
+
+-- The tree's placements to score, stacked copies collapsed into one (an
+-- anchor copy wins).
+function spatial.placements(objects)
+    local kept = {}
+    for _, o in ipairs(expected.flatten(objects)) do
+        local stack = nil
+        for i, prev in ipairs(kept) do
+            if same_stacked_part(prev, o) then
+                stack = i
+                break
+            end
+        end
+        if not stack then
+            table.insert(kept, o)
+        elseif o.is_anchor and not kept[stack].is_anchor then
+            kept[stack] = o
+        end
+    end
+    return kept
+end
 
 -- Copies with a stable `_idx` so claims survive marshaled tables.
 function spatial.tag(detections)
     local out = {}
     for i, d in ipairs(detections or {}) do
-        local tagged = { _idx = i }
-        for k, v in pairs(d) do
-            tagged[k] = v
-        end
-        out[#out + 1] = tagged
+        out[#out + 1] = tables.copy(d, { _idx = i })
     end
     return out
 end
@@ -29,7 +92,7 @@ local function nearest_any(o, detections, claimed, expected_flat)
     local best, best_dist = nil, math.huge
     for _, d in ipairs(detections) do
         if not claimed[d._idx]
-            and not expected.is_ocr_kind(d.kind)
+            and not text.is_ocr(d.kind)
             and not (skip_text and expected.is_expected_text(d.label, expected_flat))
         then
             local dx, dy = pose.center(d)
@@ -189,7 +252,7 @@ function spatial.result(objects, detections, claimed)
         return floor == nil or (d.confidence or 0.0) >= EXTRA_SHARE * floor
     end
     for _, d in ipairs(detections) do
-        if not claimed[d._idx] and not expected.is_ocr_kind(d.kind) and sure(d) then
+        if not claimed[d._idx] and not text.is_ocr(d.kind) and sure(d) then
             extra_detections[#extra_detections + 1] = {
                 label = d.label,
                 confidence = d.confidence,
@@ -202,9 +265,14 @@ function spatial.result(objects, detections, claimed)
             }
         end
     end
+    return spatial.envelope(objects, extra_detections)
+end
+
+-- The result of `objects` beside `extra_detections`, counted.
+function spatial.envelope(objects, extra_detections)
     local matched = 0
-    for _, obj in ipairs(objects) do
-        if obj.status == "matched" then
+    for _, o in ipairs(objects) do
+        if o.status == "matched" then
             matched = matched + 1
         end
     end

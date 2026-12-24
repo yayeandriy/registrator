@@ -137,6 +137,9 @@ local function register_detection(hinv, d)
     local min_x, max_x, min_y, max_y = math.huge, -math.huge, math.huge, -math.huge
     for _, corner in ipairs(box_corners) do
         local bx, by = homography.unapply(hinv, corner[1], corner[2])
+        if not bx then
+            return nil
+        end
         min_x = math.min(min_x, bx)
         max_x = math.max(max_x, bx)
         min_y = math.min(min_y, by)
@@ -180,7 +183,7 @@ local function register_all_detections(hinv, frames)
     local out = {}
     for _, frame in ipairs(frames) do
         for _, d in ipairs(frame.detections or {}) do
-            table.insert(out, register_detection(hinv, d))
+            out[#out + 1] = register_detection(hinv, d)
         end
     end
     return out
@@ -220,12 +223,7 @@ local function isotropize_point(p, aspect)
 end
 
 local function isotropize_detection(d, aspect)
-    local out = {}
-    for k, v in pairs(d) do
-        out[k] = v
-    end
-    out.y = (d.y or 0.0) * aspect
-    out.height = (d.height or 0.0) * aspect
+    local out = tables.copy(d, { y = (d.y or 0.0) * aspect, height = (d.height or 0.0) * aspect })
     if type(d.corners) == "table" then
         local corners = {}
         for i, p in ipairs(d.corners) do

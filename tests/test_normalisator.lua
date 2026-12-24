@@ -1,12 +1,13 @@
 -- Exercises `normalisator.lua` across the JSON boundary.
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
-local normalisator = dofile(script_dir .. "../lua/normalisator.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
+local normalisator = dofile(script_dir .. "compose.lua").modules("text", "tables", "normalisator")
 local t = dofile(script_dir .. "asserts.lua")
 
 local function run(input)
-    return json.decode(json.encode(normalisator(input)))
+    return h.wire(normalisator(input))
 end
 
 t.eq(run({ value = "Abc" }).value, "ABC", "caps")

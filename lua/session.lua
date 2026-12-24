@@ -29,7 +29,14 @@
 --     `seen`: this picture read anything; `started` is handed back.
 --   ticks_for_frames { frames, tick_ms } -> { ticks }
 --   stop        { verdict? } -> { result }  (operator stop: the still's result)
---   overall     { run?, view_results = { "pass"|"fail" } } -> { result }
+--   run_stop    { verdict?, on_view?, views = { "<id>" },
+--                 done = { { view_id, result } } } -> { result }
+--     The operator stops the run: `verdict` is the one shown, `on_view` the
+--     view on camera, `done` the views kept. Over several views it passes
+--     only when every one was seen and passed.
+--   standing    { result?, verdict?, on_view?, views, done } -> { result? }
+--     What the run amounts to as it stands: its `result` once over; else
+--     fail when a view failed, pass when every view passed, nil while open.
 --   rescan      { views_done = { { view_id, result } }, phase, view_id?,
 --                 verdict?, result? } -> { failed, forget?, result? }
 --     `failed`: the run ended failed, a view finished failed, or the view on
@@ -48,12 +55,8 @@ local SETTLE_AGREE = 2
 -- A still must hold at least this many frames before a miss may end it.
 local MIN_WINDOW_FRAMES = 8
 
-local function trim(s)
-    return (tostring(s or ""):gsub("^%s+", ""):gsub("%s+$", ""))
-end
-
 local function same_view(a, b)
-    return trim(a):lower() == trim(b):lower()
+    return text.lower(a) == text.lower(b)
 end
 
 function session.ticks(frames, tick_ms)
@@ -79,7 +82,7 @@ local function stable_view(proposals, window)
     end
     local order, count = {}, {}
     for _, id in ipairs(proposals) do
-        if trim(id) ~= "" then
+        if text.trim(id) ~= "" then
             local key
             for _, k in ipairs(order) do
                 if same_view(k, id) then
@@ -113,7 +116,7 @@ function session.next_view(input)
     for _, id in ipairs(input.proposals or {}) do
         seen[#seen + 1] = id
     end
-    seen[#seen + 1] = trim(input.proposal)
+    seen[#seen + 1] = text.trim(input.proposal)
     while #seen > window do
         table.remove(seen, 1)
     end
@@ -136,13 +139,51 @@ function session.stop(input)
     return { result = (v.result == "pass" and v.complete == true) and "pass" or "fail" }
 end
 
--- `completion`'s run result when it decided the run, else the union of
--- every scored still (a manual stop decides no run).
-function session.overall(input)
-    if input.run == "pass" or input.run == "fail" then
-        return { result = input.run }
+-- A view passed when it was kept so, or when it is the one on camera and
+-- shows a complete pass.
+local function every_view_passed(input)
+    local passed = {}
+    for _, done in ipairs(input.done or {}) do
+        passed[done.view_id] = done.result == "pass"
     end
-    return { result = union_result(input.view_results) }
+    local on, v = input.on_view, input.verdict
+    if on ~= nil and passed[on] == nil and v ~= nil and v.view_id == on then
+        passed[on] = session.stop({ verdict = v }).result == "pass"
+    end
+    for _, id in ipairs(input.views or {}) do
+        if not passed[id] then
+            return false
+        end
+    end
+    return true
+end
+
+function session.run_stop(input)
+    if #(input.views or {}) <= 1 then
+        return session.stop(input)
+    end
+    return { result = every_view_passed(input) and "pass" or "fail" }
+end
+
+function session.standing(input)
+    if input.result ~= nil then
+        return { result = input.result }
+    end
+    local shown = (input.verdict or {}).result
+    if shown ~= "pass" and shown ~= "fail" then
+        shown = nil
+    end
+    if #(input.views or {}) <= 1 then
+        return { result = shown }
+    end
+    local failed = shown == "fail"
+    for _, done in ipairs(input.done or {}) do
+        failed = failed or done.result == "fail"
+    end
+    if failed then
+        return { result = "fail" }
+    end
+    return { result = every_view_passed(input) and "pass" or nil }
 end
 
 function session.rescan(input)
@@ -209,7 +250,7 @@ function session.completion(input)
     if not finish and (v.no_expectations or (v.total or 0) == 0) then
         return none
     end
-    if input.multi_view and (trim(v.view_id) == "" or input.view_done) then
+    if input.multi_view and (text.trim(v.view_id) == "" or input.view_done) then
         return none
     end
     local result
@@ -273,6 +314,7 @@ end
 
 -- How many times alike a verdict, or a zone's parts, must come back to hold.
 session.SETTLE_AGREE = SETTLE_AGREE
+session.MIN_WINDOW_FRAMES = MIN_WINDOW_FRAMES
 
 -- Show a verdict only when it repeats the last published one, or the
 -- same verdict has come back SETTLE_AGREE times in a row.

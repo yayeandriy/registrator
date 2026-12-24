@@ -4,12 +4,12 @@
 
 local script_dir = (arg[0]):match("(.*/)")
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(script_dir .. "../lua/json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local host = dofile(script_dir .. "compose.lua").load("session")
 
-local function call(op, args)
-    return json.decode(host(json.encode({ module = "session", op = op, args = args })))
-end
+local call = h.module_caller(host, "session")
+local verdict = h.verdict
 
 local FRONT, BACK = "front", "back"
 local OBJECTS = { { id = "o1", routines = { "presence_validate" } } }
@@ -30,21 +30,7 @@ local function views(await_id)
     return { { id = FRONT, await = await_id == FRONT }, { id = BACK, await = await_id == BACK } }
 end
 
-local function verdict(result)
-    local status = result == "pass" and "matched" or "missing"
-    return {
-        result = result, matched = result == "pass" and 1 or 0, total = 1, incorrect = 0,
-        missing = result == "pass" and 0 or 1, extra = 0, complete = result == "pass",
-        no_expectations = false, rows = { { object_id = "o1", label = "Label", status = status } },
-    }
-end
-
-local function scored(result, view_id)
-    return {
-        presence = result ~= nil, spatial = false, presence_verdict = result and verdict(result),
-        view_id = view_id, awaiting_view = false, awaiting_anchor = false, visible_zones = {},
-    }
-end
+local scored = h.scored
 
 -- One tick at `t`: the reads, then what the scorer said.
 local function step(s, run, r, t, facts)
@@ -65,13 +51,7 @@ local function ticks(s, run, r, from, count, facts)
     return s, snap
 end
 
-local function done_ids(snap)
-    local out = {}
-    for _, done in ipairs(snap.views_done or {}) do
-        out[#out + 1] = done.view_id .. ":" .. done.result
-    end
-    return table.concat(out, ",")
-end
+local done_ids = h.done_ids
 
 -- A settled pass ends a one-view run; its rows are listed for the card.
 local s, snap = ticks(nil, run_of(), rules(true), 0, 6, scored("pass"))
@@ -243,6 +223,61 @@ t.eq(#ended.forget, 0, "a failed end with no view done is rescanned")
 t.is_nil(ended.snapshot.result, "and clears")
 t.eq(call("tick", { state = state_with({ result = "fail" }), run = run_of(), rules = rules(false),
     scored = scored(nil) }).snapshot.rescannable, false, "a one-view run is never rescanned")
+
+-- A run stopped or kept early passes only when every view was seen and passed.
+local two, two_snap = ticks(nil, multi, rules(true), 0, 6, scored("pass", FRONT))
+t.eq(two_snap.phase, "next_view", "the back view is awaited")
+t.eq(two_snap.verdict.result, "pass", "the front verdict stays up")
+t.is_nil(two_snap.standing, "a run with a view unseen is not a pass yet")
+t.eq(call("stop_run", { state = two, run = multi }).snapshot.result, "fail", "stopping it fails")
+local three = run_of({ { id = "side" }, { id = FRONT }, { id = BACK } })
+local left = ticks(nil, three, rules(true), 0, 6, scored("fail", "side"))
+left = ticks(left, three, rules(true), 6, 12, scored(nil, BACK))
+local seen, seen_snap = ticks(left, three, rules(true), 18, 6, scored("pass", BACK))
+t.eq(done_ids(seen_snap), "back:pass", "only the back view was held")
+t.is_nil(seen_snap.standing, "views left and never held keep it open")
+t.eq(call("stop_run", { state = seen, run = three }).snapshot.result, "fail", "stopping it fails")
+
+-- The last view passing on camera, not yet finished, completes the run.
+local open_pass = ticks(nil, multi, rules(false), 0, 6, scored("pass", FRONT))
+open_pass = ticks(open_pass, multi, rules(false), 6, 12, scored(nil, BACK))
+local whole, whole_snap = ticks(open_pass, multi, rules(false), 18, 6, scored("pass", BACK))
+t.is_nil(whole_snap.result, "the run does not finish by itself")
+t.eq(whole_snap.standing, "pass", "it stands as a pass")
+t.eq(call("stop_run", { state = whole, run = multi }).snapshot.result, "pass", "and stopping it passes")
+local lone_open, lone_snap = ticks(nil, run_of(), rules(false), 0, 6, scored("pass"))
+t.eq(lone_snap.standing, "pass", "a one-view run stands on its shown verdict")
+t.eq(call("stop_run", { state = lone_open, run = run_of() }).snapshot.result, "pass", "and passes on Stop")
+
+-- What a run kept now is kept with.
+local function standing(fields)
+    return call("standing", fields).result
+end
+local pass, fail = verdict("pass"), verdict("fail")
+t.eq(standing({ result = "fail", verdict = fail }), "fail", "a finished run keeps its result")
+t.eq(standing({ verdict = pass }), "pass", "a settled verdict counts")
+t.is_nil(standing({ verdict = { result = "pending" } }), "a reading run has none")
+t.is_nil(standing({}), "nor a run that showed nothing")
+t.eq(standing({ views = { FRONT, BACK }, done = { { view_id = FRONT, result = "fail" } } }), "fail",
+    "a failed view fails an open run")
+t.eq(standing({ views = { FRONT, BACK }, verdict = fail, done = {} }), "fail", "so does a shown failure")
+t.eq(standing({ views = { FRONT, BACK }, done = { { view_id = FRONT, result = "pass" },
+    { view_id = BACK, result = "pass" } } }), "pass", "every view kept passed")
+
+-- A zoned run is judged on its zones; opened again, on the ones it held.
+local function held(passes)
+    return { object_id = "z1", pass = passes, rows = { { object_id = "o1", label = "Label",
+        status = passes and "matched" or "missing" } } }
+end
+local zoned_views = run_of(views(), { "z1" })
+local function stop_reopened(holds)
+    local base = call("reads", { run = zoned_views, rules = rules(false), reads = {}, t = 0.0 }).state
+    base.reopened, base.zone_holds = true, holds
+    return call("stop_run", { state = base, run = zoned_views }).snapshot.result
+end
+t.eq(stop_reopened({ held(true) }), "pass", "every zone held passed")
+t.eq(stop_reopened({ held(false) }), "fail", "a failed zone")
+t.eq(stop_reopened({}), "fail", "a zone never seen")
 
 if not t.summary("session_run") then
     os.exit(1)

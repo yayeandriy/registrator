@@ -6,16 +6,12 @@
 -- describes.
 
 local script_dir = (arg[0]):match("(.*/)")
-local json = dofile(script_dir .. "../lua/json.lua")
-local accumulator = dofile(script_dir .. "../lua/accumulator.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
+local accumulator = dofile(script_dir .. "compose.lua").load("accumulator")
 local t = dofile(script_dir .. "asserts.lua")
 
-local function read_file(path)
-    local f = assert(io.open(path, "r"))
-    local contents = f:read("*a")
-    f:close()
-    return contents
-end
+local read_file = h.read_file
 
 -- accumulator_basic.json: 8 frames; "connector" present in 6/8 (0.75
 -- ratio, blinking out twice) should be accepted and smoothed; "noise"
@@ -23,7 +19,7 @@ end
 -- positive under the default 0.25 min_presence_ratio.
 local raw = read_file(script_dir .. "fixtures/accumulator_basic.json")
 local input = json.decode(raw)
-local result = json.decode(json.encode(accumulator(input)))
+local result = h.wire(accumulator(input))
 
 t.eq(result.total_frames, 8, "basic: total_frames")
 t.eq(result.accepted, 1, "basic: accepted clusters")
@@ -43,7 +39,7 @@ t.close(connector.x, (0.40 + 0.41 + 0.40 + 0.41 + 0.40 + 0.40) / 6.0, 1e-9, "bas
 -- threshold really is admin-tunable end to end, not just defaulted.
 local strict_result = (function()
     local strict_input = { frames = input.frames, thresholds = { min_presence_ratio = 0.9 } }
-    return json.decode(json.encode(accumulator(strict_input)))
+    return h.wire(accumulator(strict_input))
 end)()
 t.eq(strict_result.accepted, 0, "strict threshold: nothing survives a 0.9 min_presence_ratio")
 t.eq(strict_result.dropped, 2, "strict threshold: both clusters dropped")
@@ -54,9 +50,9 @@ local function box(class_id)
     return { label = "square", class_id = class_id, vision_model_id = "m", confidence = 0.9,
              x = 0.4, y = 0.4, width = 0.2, height = 0.2 }
 end
-local tagged = json.decode(json.encode(accumulator({
+local tagged = h.wire(accumulator({
     frames = { { detections = { box("wrapper:a"), box("sq") } }, { detections = { box("wrapper:a"), box("sq") } } },
-})))
+}))
 t.eq(#tagged.detections, 2, "class: a tagged and an untagged box stay two")
 local classes = {}
 for _, d in ipairs(tagged.detections) do

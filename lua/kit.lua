@@ -29,11 +29,10 @@
 -- }
 --
 -- Hosts may hand `nil` as a null sentinel; every field is read by type.
+--
+-- Needs `text` and `routines`.
 
 local DEFAULT_SYMMETRY = "inf"
-local PRESENCE = "presence_validate"
-local ABSENCE = "absence_validate"
-local SPATIAL = "spatial_validate"
 
 local function str(v)
     if type(v) == "string" then
@@ -51,7 +50,7 @@ local function num(v)
 end
 
 local function trim(s)
-    return (str(s):gsub("^%s+", ""):gsub("%s+$", ""))
+    return text.trim(str(s))
 end
 
 local function contains(items, value)
@@ -387,13 +386,13 @@ local function run(input)
     local draft = type(input.draft) == "table" and input.draft or nil
     local objects = expected(input.objects, components, classes, draft)
     -- A profile that names no routine is still checked for placement.
-    local presence = uses(objects, PRESENCE) or uses(objects, ABSENCE)
+    local presence = uses(objects, routines.PRESENCE) or uses(objects, routines.ABSENCE)
     return {
         expected = objects,
         catalog = catalog(components, classes, input.profile_id),
         needles = needles(objects, {}),
         presence = presence,
-        spatial = uses(objects, SPATIAL) or (not presence and #objects > 0),
+        spatial = uses(objects, routines.SPATIAL) or (not presence and #objects > 0),
     }
 end
 

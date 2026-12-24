@@ -4,12 +4,11 @@
 local script_dir = (arg[0]):match("(.*/)")
 local lua_dir = script_dir .. "../lua/"
 local t = dofile(script_dir .. "asserts.lua")
-local json = dofile(lua_dir .. "json.lua")
+local h = dofile(script_dir .. "helpers.lua")
+local json = h.json
 local host = dofile(script_dir .. "compose.lua").load("session")
 
-local function call(op, args)
-    return json.decode(host(json.encode({ module = "report", op = op, args = args })))
-end
+local call = h.module_caller(host, "report")
 
 local function ref(id, x, y, extra)
     local o = { id = id, name = id, spatial = true, boundary = { x = x, y = y, width = 2, height = 2 } }
@@ -276,6 +275,14 @@ local sp = call("placeholder", {
 t.eq(sp.kind, "spatial", "spatial-only board")
 t.eq(ids(sp.spatial.objects), "s1,s2", "nested spatial rows in tree order")
 t.eq(sp.spatial.objects[1].yolo_class, "cap", "class from the plural list")
+
+-- An unnamed Spatial placement is listed by its class.
+local unnamed = call("build", {
+    expected = { ref("pin-1", 0, 0, { is_anchor = true, yolo_classes = { "Pin" } }) },
+    spatial = spatial({ { id = "pin-1", yolo_classes = { "Pin" }, status = "missing" } }),
+    anchor_count = 1,
+})
+t.eq(unnamed.entries[1].name, "Pin", "a row without a display name takes its class")
 
 if not t.summary("report") then
     os.exit(1)

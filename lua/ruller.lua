@@ -10,8 +10,8 @@
 -- compared to the previous step's `delta_position` (`N away`). No
 -- second measurement and no axis split.
 -- When the expected object has `real_size.long` (millimetres) and a
--- board-space span is known (matched object-aligned box, else the
--- expected placement), `delta_position` is converted to millimetres
+-- board-space span is known (the expected placement, else the matched
+-- object-aligned box), `delta_position` is converted to millimetres
 -- **and written back** so HUD / verdict `N mm` is millimetres:
 --   mm_per_unit = real_size.long / max(span_width, span_height)
 --   delta_mm    = delta_position * mm_per_unit
@@ -140,10 +140,7 @@ local function ruller(input)
     local matched = 0
     local out_objects = {}
     for _, obj in ipairs(objects) do
-        local copy = {}
-        for k, v in pairs(obj) do
-            copy[k] = v
-        end
+        local copy = tables.copy(obj)
         if pose_statuses(copy.status) then
             local exp = find_expected(expected_flat, copy.id)
             if exp then

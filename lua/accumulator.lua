@@ -40,6 +40,8 @@
 -- `thresholds` is optional; see `DEFAULT_THRESHOLDS` below for what's
 -- used when omitted or partial.
 --
+-- Needs `tables` and `boxes`.
+--
 -- Output:
 --   {
 --     detections = {
@@ -84,23 +86,6 @@ local DEFAULT_THRESHOLDS = {
     -- a short one does to avoid being dropped as a false positive.
     min_presence_ratio = 0.25,
 }
-
-local function box_iou(a, b)
-    local ax2, ay2 = a.x + a.width, a.y + a.height
-    local bx2, by2 = b.x + b.width, b.y + b.height
-    local ix1, iy1 = math.max(a.x, b.x), math.max(a.y, b.y)
-    local ix2, iy2 = math.min(ax2, bx2), math.min(ay2, by2)
-    local iw, ih = ix2 - ix1, iy2 - iy1
-    if iw <= 0.0 or ih <= 0.0 then
-        return 0.0
-    end
-    local inter = iw * ih
-    local union = a.width * a.height + b.width * b.height - inter
-    if union <= 0.0 then
-        return 0.0
-    end
-    return inter / union
-end
 
 -- Same "mlua's serde bridge represents a Rust `None` as a userdata
 -- sentinel, not plain Lua `nil`" reasoning as `registration.lua`'s own
@@ -159,10 +144,7 @@ local function new_cluster(d)
     end
     local corners = real_corners(d)
     if corners then
-        c.corners = {}
-        for i = 1, 4 do
-            c.corners[i] = { x = corners[i].x, y = corners[i].y }
-        end
+        c.corners = tables.deep(corners)
         c.corner_weight = w
     end
     return c
@@ -195,10 +177,7 @@ local function add_sample(c, d)
     local corners = real_corners(d)
     if corners then
         if not c.corners then
-            c.corners = {}
-            for i = 1, 4 do
-                c.corners[i] = { x = corners[i].x, y = corners[i].y }
-            end
+            c.corners = tables.deep(corners)
             c.corner_weight = w
         else
             local new_corner_weight = c.corner_weight + w
@@ -232,18 +211,16 @@ local function match_frame(clusters, detections, iou_threshold)
     for di, d in ipairs(detections) do
         for ci, c in ipairs(clusters) do
             if c.label == d.label and (c.kind or "yolo") == (d.kind or "yolo") and same_class(c, d) then
-                local iou = box_iou(c.box, d)
+                local iou = boxes.iou(c.box, d)
                 if iou >= iou_threshold then
                     table.insert(candidates, { di = di, ci = ci, iou = iou })
                 end
             end
         end
     end
-    table.sort(candidates, function(a, b) return a.iou > b.iou end)
-
     local assignments = {}
     local claimed_detections, claimed_clusters = {}, {}
-    for _, cand in ipairs(candidates) do
+    for _, cand in ipairs(tables.sorted(candidates, function(a, b) return a.iou > b.iou end)) do
         if not claimed_detections[cand.di] and not claimed_clusters[cand.ci] then
             claimed_detections[cand.di] = true
             claimed_clusters[cand.ci] = true
@@ -281,11 +258,7 @@ local function finalize_cluster(c, total_frames)
         presence_ratio = total_frames > 0 and (presence / total_frames) or 0.0,
     }
     if c.corners then
-        local corners = {}
-        for i = 1, 4 do
-            corners[i] = { x = c.corners[i].x, y = c.corners[i].y }
-        end
-        out.corners = corners
+        out.corners = tables.deep(c.corners)
     end
     return out
 end

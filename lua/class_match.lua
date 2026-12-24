@@ -10,27 +10,22 @@
 -- in_expected(detection, expected_list)
 -- key(detection_or_ref) — extras grouping
 -- expected_list(object) — `yolo_class_refs`, else labels on its model
-
-local function trim(s)
-    if type(s) ~= "string" then
-        return ""
-    end
-    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
-end
+--
+-- Needs `text`.
 
 local function nonempty(s)
-    return trim(tostring(s or "")) ~= ""
+    return text.trim(tostring(s or "")) ~= ""
 end
 
 local function as_str(v)
     if v == nil then
         return ""
     end
-    return trim(tostring(v))
+    return text.trim(tostring(v))
 end
 
 local function label_key(s)
-    return (trim(tostring(s or "")):lower():gsub("%s+", "_"))
+    return (text.trim(tostring(s or "")):lower():gsub("%s+", "_"))
 end
 
 local function same_text(a, b)
@@ -119,7 +114,7 @@ local function expected_class_list(o)
     for _, v in ipairs(labels) do
         if nonempty(v) then
             table.insert(out, {
-                label = trim(v),
+                label = text.trim(v),
                 vision_model_id = o.vision_model_id,
             })
         end

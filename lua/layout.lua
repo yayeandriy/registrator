@@ -68,17 +68,10 @@ end
 
 local function layout(input)
     if input.enabled == false then
-        return input.validation or {
-            objects = {},
-            extra_detections = {},
-            score = 0.0,
-            matched = 0,
-            total = 0,
-            extra = 0,
-        }
+        return input.validation or spatial.envelope({}, {})
     end
     return assign_layout(
-        expected.flatten(input.expected),
+        spatial.placements(input.expected),
         spatial.tag(input.registered_detections),
         pose.thresholds(input.thresholds)
     )

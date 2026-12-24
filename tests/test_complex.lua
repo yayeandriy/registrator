@@ -2,7 +2,8 @@
 
 local script_dir = (arg[0]):match("(.*/)") or "./"
 local t = dofile(script_dir .. "asserts.lua")
-local complex = dofile(script_dir .. "../lua/complex.lua")
+local complex = dofile(script_dir .. "compose.lua").modules("text", "tables", "class_match", "normalisator",
+    "matcher", "expected", "pose", "spatial", "complex")
 
 local function obj(id, status)
     return { id = id, status = status, yolo_classes = { "square" } }
@@ -16,21 +17,6 @@ local expected = {
         children = {},
     },
 }
-
-local presence = {
-    objects = {
-        obj("sq", "matched"),
-        obj("label", "missing"),
-        obj("bolt", "matched"),
-    },
-}
-local spatial = {
-    objects = {
-        obj("sq", "matched"),
-        obj("bolt", "matched"),
-    },
-}
-
 
 local p, s = complex.demote(expected, {
     objects = {
@@ -51,6 +37,7 @@ local p, s = complex.demote(expected, {
 t.eq(p.objects[1].status, "missing", "a matched wrapper with a failed member is demoted")
 t.eq(s.objects[1].status, "missing", "Spatial demotes the same wrapper")
 t.eq(p.matched, 1, "Presence matched recounts after demote")
+t.close(p.score, 1 / 3, 1e-9, "and the score follows")
 
 local unscored = complex.demote(expected, { objects = { obj("sq", "matched") } }, nil)
 t.eq(unscored.objects[1].status, "matched", "a member no routine scored this tick does not demote")

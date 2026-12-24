@@ -1,23 +1,10 @@
 -- Expected-object helpers shared by the spatial, registration and
 -- presence scripts: field cleanup, class / text identity, flattening.
 --
--- Needs `class_match`; the text helpers also need `normalisator` and
--- `matcher` (all composed as locals by `bundles.json`).
+-- Needs `text` and `class_match`; the text identity helpers also need
+-- `normalisator` and `matcher` (all composed as locals by `bundles.json`).
 
 local expected = {}
-
-local function trim(s)
-    if type(s) ~= "string" then
-        return ""
-    end
-    return (s:gsub("^%s+", ""):gsub("%s+$", ""))
-end
-expected.trim = trim
-
-local function non_empty(s)
-    return type(s) == "string" and trim(s) ~= ""
-end
-expected.non_empty = non_empty
 
 -- Upper-case alphanumerics — the one text identity (`normalisator.lua`).
 function expected.normalize(s)
@@ -26,14 +13,6 @@ function expected.normalize(s)
         return r.value
     end
     return ""
-end
-
-function expected.is_ocr_kind(kind)
-    if type(kind) ~= "string" then
-        return false
-    end
-    kind = kind:lower()
-    return kind == "ocr" or kind:sub(1, 4) == "ocr:"
 end
 
 -- Expected `needle` read inside found `hay` (`matcher.lua`).
@@ -46,16 +25,16 @@ local function cleaned(list, single)
     local out = {}
     if type(list) == "table" then
         for _, v in ipairs(list) do
-            if non_empty(v) then
-                out[#out + 1] = trim(v)
+            if text.non_empty(v) then
+                out[#out + 1] = text.trim(v)
             end
         end
         if #out > 0 then
             return out
         end
     end
-    if non_empty(single) then
-        return { trim(single) }
+    if text.non_empty(single) then
+        return { text.trim(single) }
     end
     return {}
 end
@@ -69,8 +48,8 @@ end
 -- text-only placement with no needles expects its own name.
 function expected.ocr_values(o, name_fallback)
     local out = cleaned(o.ocr_values, o.ocr_value)
-    if #out == 0 and name_fallback and #expected.yolo_classes(o) == 0 and non_empty(o.name) then
-        return { trim(o.name) }
+    if #out == 0 and name_fallback and #expected.yolo_classes(o) == 0 and text.non_empty(o.name) then
+        return { text.trim(o.name) }
     end
     return out
 end

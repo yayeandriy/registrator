@@ -45,6 +45,10 @@
 --     latched = { { key, object }, ... },       -- only matched entries
 --     latched_extras = { PresenceDetection, ... }  -- YOLO extras only
 --   }
+-- A current OCR extra carrying `matched_label` (the read of a part that must
+-- not be there) is listed for its tick and never latched; other reads go.
+--
+-- Needs `text`, `tables` and `boxes`.
 
 local function latch_key(o)
     local kind = o.match_kind
@@ -54,7 +58,7 @@ local function latch_key(o)
     local key = tostring(o.id) .. "|" .. tostring(kind)
     -- OCR AND emits one row per needle; include the needle so latches do not
     -- collide when the same object id has multiple OCR expectations.
-    if string.lower(tostring(kind)) == "ocr" then
+    if text.lower(tostring(kind)) == "ocr" then
         local needle = ""
         if type(o.ocr_values) == "table" and o.ocr_values[1] ~= nil then
             needle = tostring(o.ocr_values[1])
@@ -78,14 +82,6 @@ local function shallow_copy_object(o)
         matched_confidence = o.matched_confidence,
         match_kind = o.match_kind,
     }
-end
-
-local function is_ocr_kind(kind)
-    if kind == nil then
-        return false
-    end
-    return string.lower(tostring(kind)) == "ocr"
-        or string.find(string.lower(tostring(kind)), "ocr:", 1, true) == 1
 end
 
 -- Sticky extras: one row per *spatially distinct* unexpected object.
@@ -127,46 +123,7 @@ local function extra_kind_matches(a, b)
     return tostring(a.label or "") == tostring(b.label or "")
 end
 
-local function box_iou(a, b)
-    local ax = tonumber(a.x) or 0
-    local ay = tonumber(a.y) or 0
-    local aw = tonumber(a.width) or 0
-    local ah = tonumber(a.height) or 0
-    local bx = tonumber(b.x) or 0
-    local by = tonumber(b.y) or 0
-    local bw = tonumber(b.width) or 0
-    local bh = tonumber(b.height) or 0
-    local ax2, ay2 = ax + aw, ay + ah
-    local bx2, by2 = bx + bw, by + bh
-    local ix1, iy1 = math.max(ax, bx), math.max(ay, by)
-    local ix2, iy2 = math.min(ax2, bx2), math.min(ay2, by2)
-    local iw, ih = ix2 - ix1, iy2 - iy1
-    if iw <= 0.0 or ih <= 0.0 then
-        return 0.0
-    end
-    local inter = iw * ih
-    local union = aw * ah + bw * bh - inter
-    if union <= 0.0 then
-        return 0.0
-    end
-    return inter / union
-end
-
-local function shallow_copy_extra(d, misses)
-    return {
-        label = d.label,
-        confidence = d.confidence,
-        x = d.x,
-        y = d.y,
-        width = d.width,
-        height = d.height,
-        kind = d.kind,
-        matched_label = d.matched_label,
-        misses = misses or 0,
-    }
-end
-
-local function public_extra(d)
+local function extra_fields(d)
     return {
         label = d.label,
         confidence = d.confidence,
@@ -177,33 +134,31 @@ local function public_extra(d)
         kind = d.kind,
         matched_label = d.matched_label,
     }
+end
+
+local function sticky_extra(d, misses)
+    local out = extra_fields(d)
+    out.misses = misses
+    return out
+end
+
+local function same_extra(a, b)
+    return extra_kind_matches(a, b) and boxes.iou(a, b) >= IOU_THRESH
 end
 
 -- Collapse same-class detections that overlap in one batch.
 local function cluster_frame(list)
     local candidates = {}
     for _, d in ipairs(list or {}) do
-        if d and not is_ocr_kind(d.kind) then
+        if d and not text.is_ocr(d.kind) then
             candidates[#candidates + 1] = d
         end
     end
-    table.sort(candidates, function(a, b)
-        return (tonumber(a.confidence) or 0) > (tonumber(b.confidence) or 0)
-    end)
-    local kept = {}
-    for _, d in ipairs(candidates) do
-        local too_close = false
-        for _, k in ipairs(kept) do
-            if extra_kind_matches(k, d) and box_iou(k, d) >= IOU_THRESH then
-                too_close = true
-                break
-            end
-        end
-        if not too_close then
-            kept[#kept + 1] = shallow_copy_extra(d, 0)
-        end
+    local out = {}
+    for i, d in ipairs(boxes.nms(candidates, same_extra)) do
+        out[i] = sticky_extra(d, 0)
     end
-    return kept
+    return out
 end
 
 -- Labels claimed this tick as a pose / type miss: former extras that a
@@ -241,8 +196,8 @@ end
 local function merge_extras(prior, current, seen)
     local prior_list = {}
     for _, d in ipairs(prior or {}) do
-        if d and not is_ocr_kind(d.kind) then
-            prior_list[#prior_list + 1] = shallow_copy_extra(d, tonumber(d.misses) or 0)
+        if d and not text.is_ocr(d.kind) then
+            prior_list[#prior_list + 1] = sticky_extra(d, tonumber(d.misses) or 0)
         end
     end
     local curr_list = cluster_frame(current)
@@ -259,7 +214,7 @@ local function merge_extras(prior, current, seen)
         local best_i, best_iou = nil, IOU_THRESH
         for i, c in ipairs(curr_list) do
             if not used_curr[i] and extra_kind_matches(p, c) then
-                local iou = box_iou(p, c)
+                local iou = boxes.iou(p, c)
                 if iou >= best_iou then
                     best_iou = iou
                     best_i = i
@@ -273,14 +228,11 @@ local function merge_extras(prior, current, seen)
             -- name where the sticky prior one did — keep the known name.
             local keep_label = c.label
             local keep_matched = c.matched_label
-            if
-                (c.matched_label == nil or c.matched_label == "")
-                and p.matched_label ~= nil and p.matched_label ~= ""
-            then
+            if not text.non_empty(c.matched_label) and text.non_empty(p.matched_label) then
                 keep_label = p.matched_label
                 keep_matched = p.matched_label
             end
-            out[#out + 1] = shallow_copy_extra({
+            out[#out + 1] = sticky_extra({
                 label = keep_label,
                 confidence = c.confidence,
                 x = c.x,
@@ -296,7 +248,7 @@ local function merge_extras(prior, current, seen)
             if (curr_by_group[extra_group(p)] or 0) == 0 and not seen[p.label] then
                 local misses = (tonumber(p.misses) or 0) + 1
                 if misses <= MAX_MISSES then
-                    out[#out + 1] = shallow_copy_extra(p, misses)
+                    out[#out + 1] = sticky_extra(p, misses)
                 end
             end
         end
@@ -304,7 +256,7 @@ local function merge_extras(prior, current, seen)
 
     for i, c in ipairs(curr_list) do
         if not used_curr[i] then
-            out[#out + 1] = shallow_copy_extra(c, 0)
+            out[#out + 1] = sticky_extra(c, 0)
         end
     end
     return out
@@ -362,7 +314,12 @@ local function presence_latch(input)
     local extras = merge_extras(input.latched_extras, result.extra_detections, seen_labels(result))
     local public_extras = {}
     for _, d in ipairs(extras) do
-        public_extras[#public_extras + 1] = public_extra(d)
+        public_extras[#public_extras + 1] = extra_fields(d)
+    end
+    for _, d in ipairs(result.extra_detections or {}) do
+        if text.is_ocr(d.kind) and text.non_empty(d.matched_label) then
+            public_extras[#public_extras + 1] = extra_fields(d)
+        end
     end
 
     return {
