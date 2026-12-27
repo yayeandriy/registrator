@@ -64,6 +64,20 @@ local scope = round(inspect_view({
 t.ok(scope.awaiting_view, "multi-view without unique hit awaits")
 t.eq(#scope.objects, 2, "waiting set is the two anchors")
 
+local function pictured(latched, ...)
+    local seen = {}
+    for i, label in ipairs({ ... }) do
+        seen[i] = { label = label, confidence = i == 1 and 0.5 or 0.9 }
+    end
+    return inspect_view({
+        op = "scope", objects = { obj(A, "front-qr", true), obj(B, "back-qr", true) },
+        detections = {}, picture = seen, latched = latched,
+    }).picture_view_id
+end
+t.eq(pictured(A, "front-qr", "back-qr"), A, "the latched view holds the picture while its tip is on it")
+t.eq(pictured(A, "back-qr"), B, "a picture of only another view's tip is that view")
+t.eq(pictured(A), A, "an empty picture stays the latched view")
+
 local C = "cccccccc-0000-4000-8000-000000000000"
 local filtered = round(inspect_view({
     op = "filter_detections",

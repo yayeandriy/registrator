@@ -46,9 +46,15 @@ t.eq(surplus.result, "fail", "surplus fails without the grace")
 
 local leaving = tick({ verdict = verdict("fail", false, 1), multi_view = true, ticks_on_view = 1, views_left = 1 })
 t.eq(leaving.action, "none", "surplus on a fresh multi-view still waits for it to settle")
-local stays = tick({ verdict = verdict("fail", false, 1), multi_view = true, views_left = 1 })
+local shows = tick({ verdict = verdict("fail", false, 1), multi_view = true, views_left = 1, fail_ticks = 99 })
+t.eq(shows.action, "none", "surplus just shown on a settled still may be passing, and holds off a miss")
+t.eq(shows.extra_ticks, 1, "surplus counted")
+local stays = tick({ verdict = verdict("fail", false, 1), multi_view = true, views_left = 1,
+    extra_ticks = shows.extra_ticks })
 t.eq(stays.action, "view", "surplus that stays fails the settled still")
 t.eq(stays.result, "fail", "fail")
+local cleared = tick({ verdict = verdict("fail", false), multi_view = true, views_left = 1, extra_ticks = 1 })
+t.eq(cleared.extra_ticks, 0, "a picture without surplus starts its count over")
 
 local miss1 = tick({ verdict = verdict("fail", false) })
 t.eq(miss1.action, "none", "one miss waits")

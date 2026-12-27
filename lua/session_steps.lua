@@ -24,6 +24,7 @@ function steps.restart(s)
     s.epoch = (s.epoch or 0) + 1
     s.spatial_hold = nil
     s.matched_rows = {}
+    s.extra_ticks, s.away_ticks, s.clean = 0, 0, nil
 end
 
 -- Fresh window, fresh latch, nothing shown for the new view yet. On a run
@@ -88,6 +89,9 @@ local function show(s, run, v)
         end
     end
     s.verdict = v
+    if type(v) == "table" and (v.extra or 0) == 0 then
+        s.clean = v
+    end
     s.phase = "scored"
 end
 
@@ -126,7 +130,8 @@ local function is_done(s, id)
 end
 
 -- `session.completion` on a settled verdict: this view, or the run, may be
--- done. `finish` is the operator's Finish on an await still.
+-- done. `finish` ends the still now: the operator's Finish on an await one,
+-- or a still another view replaced.
 function steps.complete(s, run, rules, v, view_id, finish)
     local zone_ids = run.zone_ids or {}
     local zoned = #zone_ids > 0
@@ -153,10 +158,11 @@ function steps.complete(s, run, rules, v, view_id, finish)
         verdict = v, zoned = zoned, zone_holds = holds, zone_count = #zone_ids,
         multi_view = multi_view, view_done = view_id ~= nil and is_done(s, view_id),
         views_left = views_left, done_results = results, ticks_on_view = s.view_ticks,
-        fail_ticks = s.fail_ticks, window_frames = rules.view_dwell, fail_frames = rules.miss_hold,
-        tick_ms = s.tick_ms, await = steps.awaits(run, view_id), finish = finish,
+        fail_ticks = s.fail_ticks, extra_ticks = s.extra_ticks, window_frames = rules.view_dwell,
+        fail_frames = rules.miss_hold, tick_ms = s.tick_ms, await = steps.awaits(run, view_id),
+        finish = finish,
     })
-    s.fail_ticks = out.fail_ticks or 0
+    s.fail_ticks, s.extra_ticks = out.fail_ticks or 0, out.extra_ticks or 0
     show(s, run, v)
     local view_result = out.view_result or out.result
     if view_result == nil then
@@ -173,6 +179,38 @@ function steps.complete(s, run, rules, v, view_id, finish)
         end
         s.result = out.result or view_result
     end
+end
+
+-- The next part has taken a view's place once the picture shows another
+-- view's tips and none of its own (`picture_view_id`) SETTLE_AGREE ticks
+-- running, or the window already scores another view. A settled view then
+-- ends on what it had shown before surplus did: while the next part slid
+-- in, its pieces may have stood in this view's places. One complete but for
+-- the surplus passes. True when this tick is not to be judged.
+function steps.replaced(s, run, rules, scored)
+    local left = s.latched_view
+    local function another(id)
+        id = text.trim(id or "")
+        return left ~= nil and id ~= "" and id ~= left
+    end
+    local moved = another(scored.view_id)
+    if #(run.views or {}) < 2 or #(run.zone_ids or {}) > 0
+        or not (moved or another(scored.picture_view_id)) then
+        s.away_ticks = 0
+        return false
+    end
+    s.away_ticks = (s.away_ticks or 0) + 1
+    if (moved or s.away_ticks >= session.SETTLE_AGREE) and s.verdict ~= nil and not is_done(s, left)
+        and not steps.awaits(run, left)
+        and s.view_ticks >= session.settle_ticks(rules.view_dwell, s.tick_ms) then
+        local last = verdict.without_surplus(s.verdict)
+        if not last.complete and s.clean ~= nil then
+            last = tables.deep(s.clean)
+        end
+        steps.complete(s, run, rules, last, left, true)
+        return true
+    end
+    return not moved
 end
 
 -- No anchor in the picture: zones keep what they latched; otherwise the

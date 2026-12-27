@@ -7,6 +7,8 @@
 -- Input: { op, objects, detections, latched, completed, kind, class_id,
 --          vision_model_id, view_class_ids, view_models, catalog }
 -- ops: settle | scope | filter_detections | collect_anchors
+-- `scope` also takes `picture` (the latest detections alone) and answers
+-- `picture_view_id`.
 
 local NIL_ID = "00000000-0000-0000-0000-000000000000"
 
@@ -216,6 +218,19 @@ local function settle(objects, detections, latched, completed_list)
         or (latched and idset[tostring(latched)] and latched or nil)
 end
 
+-- The view this picture alone shows: the latched one while any of its tips
+-- is on it, whatever else is; else as `settle` reads it.
+local function on_picture(objects, detections, latched, completed_list)
+    if latched then
+        local identity_scores, label_scores = {}, {}
+        tip_view_scores(view_tips(objects), detections, {}, {}, identity_scores, label_scores)
+        if identity_scores[tostring(latched)] or label_scores[tostring(latched)] then
+            return latched
+        end
+    end
+    return settle(objects, detections, latched, completed_list)
+end
+
 local function filter_view(objects, vid)
     local out = {}
     for _, o in ipairs(objects or {}) do
@@ -333,7 +348,11 @@ local function inspect_view(input)
     elseif op == "collect_anchors" then
         return { objects = collect_anchors_excluding(objects, input.completed) }
     end
-    return scope(objects, input.detections, input.latched, input.completed)
+    local out = scope(objects, input.detections, input.latched, input.completed)
+    if input.picture then
+        out.picture_view_id = on_picture(objects, input.picture, input.latched, input.completed)
+    end
+    return out
 end
 
 return inspect_view

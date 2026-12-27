@@ -8,9 +8,10 @@
 --
 --   completion  { verdict, zoned, zone_holds = { bool }, zone_count,
 --                 multi_view, view_done, views_left, done_results = { "pass"|"fail" },
---                 ticks_on_view, fail_ticks, window_frames, fail_frames, tick_ms,
---                 await?, finish? }
---     -> { action = "none"|"view"|"finish", result?, fail_ticks }
+--                 ticks_on_view, fail_ticks, extra_ticks, window_frames,
+--                 fail_frames, tick_ms, await?, finish? }
+--     -> { action = "none"|"view"|"finish", result?, fail_ticks, extra_ticks? }
+--     `extra_ticks`: how long surplus has shown, handed back.
 --     `await`: the still on screen ends only when the operator finishes it;
 --     `finish`: the operator did — it ends now with the `stop` result.
 --   next_view   { proposals = { "<id>"|"" }, proposal, window_frames, tick_ms }
@@ -207,10 +208,18 @@ function session.rescan(input)
     return { failed = true, forget = forget }
 end
 
+-- How many ticks a still of several views takes to settle.
+function session.settle_ticks(window_frames, tick_ms)
+    return session.ticks(math.max(window_frames or 0, MIN_WINDOW_FRAMES), tick_ms)
+end
+
 -- A complete PASS finishes the still at once. A multi-view still settles
 -- before anything fails it: the part it took over from may still be on
--- its way out. Then surplus fails it at once, and a miss waits for the
--- grace, so a dropout of one or two ticks never decides the run.
+-- its way out. The next part shows as surplus on its way in, so there
+-- surplus must stay as long as a still takes to settle, and nothing else
+-- fails the still while it shows. A single view fails on surplus at once.
+-- A miss waits for the grace, so a dropout of one or two ticks never
+-- decides the run.
 local function sample(tick)
     if tick.complete_pass then
         return "pass"
@@ -218,8 +227,8 @@ local function sample(tick)
     if tick.multi_view and tick.ticks_on_view < tick.settle_ticks then
         return nil
     end
-    if tick.has_extras then
-        return "fail"
+    if tick.extra_ticks > 0 then
+        return (not tick.multi_view or tick.extra_ticks >= tick.settle_ticks) and "fail" or nil
     end
     if tick.fail_ticks >= math.max(1, tick.fail_grace) then
         return "fail"
@@ -229,10 +238,10 @@ end
 
 function session.completion(input)
     local v = input.verdict or {}
-    local fail_ticks = input.fail_ticks or 0
+    local fail_ticks, extra_ticks = input.fail_ticks or 0, input.extra_ticks or 0
     local finish = input.finish == true
     local waiting = input.await == true and not finish
-    local none = { action = "none", fail_ticks = fail_ticks }
+    local none = { action = "none", fail_ticks = fail_ticks, extra_ticks = extra_ticks }
     if input.zoned then
         local holds = input.zone_holds or {}
         if waiting or (#holds < (input.zone_count or 0) and not finish) then
@@ -259,18 +268,19 @@ function session.completion(input)
     else
         local complete_pass = v.result == "pass" and v.complete == true
         fail_ticks = complete_pass and 0 or fail_ticks + 1
+        extra_ticks = (v.extra or 0) > 0 and extra_ticks + 1 or 0
         result = sample({
             complete_pass = complete_pass,
-            has_extras = (v.extra or 0) > 0,
+            extra_ticks = extra_ticks,
             multi_view = input.multi_view,
             ticks_on_view = input.ticks_on_view or 0,
-            settle_ticks = session.ticks(math.max(input.window_frames or 0, MIN_WINDOW_FRAMES), input.tick_ms),
+            settle_ticks = session.settle_ticks(input.window_frames, input.tick_ms),
             fail_ticks = fail_ticks,
             fail_grace = session.ticks(math.max(1, input.fail_frames or 1), input.tick_ms),
         })
     end
     if result == nil then
-        return { action = "none", fail_ticks = fail_ticks }
+        return { action = "none", fail_ticks = fail_ticks, extra_ticks = extra_ticks }
     end
     if not input.multi_view then
         return { action = "finish", result = result, fail_ticks = fail_ticks }

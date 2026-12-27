@@ -160,6 +160,73 @@ local fresh_score = call("reads", { state = switched, window = v1_window, run = 
 t.eq(#fresh_score.frames, 1, "the new view keeps only its own frame")
 t.eq(fresh_score.latched_view_id, BACK, "and latches")
 
+-- A part swapped in under the camera is surplus on the view it replaces
+-- until the picture shows only its own view.
+local patient = rules(true)
+patient.miss_hold = 60
+local function with_surplus(view)
+    local facts = scored("fail", view)
+    facts.presence_verdict.extra = 1
+    facts.presence_verdict.rows[2] = { label = "Next", status = "extra" }
+    return facts
+end
+local function pictured(facts, view)
+    facts.picture_view_id = view
+    return facts
+end
+local function front_then(count, facts)
+    local state = ticks(nil, multi, patient, 0, 12, scored("fail", FRONT))
+    return ticks(state, multi, patient, 12, count, facts)
+end
+
+local swapping, during = front_then(4, pictured(with_surplus(FRONT), FRONT))
+t.eq(#during.views_done, 0, "surplus passing through does not fail the view")
+local glance, once = step(swapping, multi, patient, 1.6, pictured(with_surplus(FRONT), BACK))
+t.eq(#once.views_done, 0, "one picture of another view replaces nothing")
+local _, swapped = step(glance, multi, patient, 1.7, pictured(with_surplus(FRONT), BACK))
+t.eq(done_ids(swapped), "front:fail", "the replaced view ends on what it had shown")
+t.eq(swapped.views_done[1].verdict.extra, 0, "without the surplus")
+t.eq(#swapped.views_done[1].verdict.rows, 1, "nor its row")
+t.eq(swapped.phase, "next_view", "and the next view is awaited")
+
+local back = step(glance, multi, patient, 1.7, pictured(with_surplus(FRONT), FRONT))
+local _, apart = step(back, multi, patient, 1.8, pictured(with_surplus(FRONT), BACK))
+t.eq(#apart.views_done, 0, "the view coming back into the picture starts the count over")
+
+local taken = with_surplus(FRONT)
+taken.presence_verdict.incorrect, taken.presence_verdict.missing = 1, 0
+taken.presence_verdict.rows[1].status = "mispositioned"
+local shoved = front_then(4, pictured(taken, FRONT))
+local _, ended = step(shoved, multi, patient, 1.6, scored(nil, BACK))
+t.eq(ended.views_done[1].verdict.rows[1].status, "missing",
+    "what the next part did to the view on its way in is not kept")
+
+local last_part = front_then(4, pictured(with_surplus(FRONT), FRONT))
+local complete = with_surplus(FRONT)
+complete.presence_verdict = verdict("pass")
+complete.presence_verdict.extra, complete.presence_verdict.complete = 1, false
+complete.presence_verdict.result = "fail"
+complete.presence_verdict.rows[2] = { label = "Next", status = "extra" }
+local placed = ticks(last_part, multi, patient, 16, 3, pictured(complete, FRONT))
+local _, finished_view = step(placed, multi, patient, 1.9, scored(nil, BACK))
+t.eq(done_ids(finished_view), "front:pass", "a view complete but for the surplus passes")
+
+local quick = front_then(2, scored("fail", FRONT))
+local _, moved = step(quick, multi, patient, 1.4, scored(nil, BACK))
+t.eq(done_ids(moved), "front:fail", "the window scoring another view replaces it at once")
+
+local _, stayed = front_then(12, pictured(with_surplus(FRONT), FRONT))
+t.eq(done_ids(stayed), "front:fail", "surplus that stays beside the view fails it")
+t.eq(stayed.views_done[1].verdict.extra, 1, "and is reported")
+
+local glimpsed = ticks(nil, multi, patient, 0, 3, with_surplus(FRONT))
+local _, early_left = step(glimpsed, multi, patient, 0.3, scored(nil, BACK))
+t.eq(#early_left.views_done, 0, "a view replaced before it settled stays open")
+
+local waited = ticks(nil, held_run, patient, 0, 12, with_surplus(FRONT))
+local _, await_left = step(waited, held_run, patient, 1.2, scored(nil, BACK))
+t.eq(#await_left.views_done, 0, "an await view is the operator's to finish")
+
 -- Waiting for a view says so.
 local waiting = scored(nil)
 waiting.awaiting_view = true

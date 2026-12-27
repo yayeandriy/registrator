@@ -16,8 +16,8 @@
 -- (`done` once the run is over: nothing to score). `tick` takes what it
 -- scored, `scored = { presence, spatial (bools: the engine ran),
 -- presence_verdict?, spatial_verdict?, spatial_hold?, view_id?,
--- awaiting_view, awaiting_anchor, visible_zones }`, and runs every session
--- step on it: next view, view change, anchor search, merge, zones, latch,
+-- picture_view_id?, awaiting_view, awaiting_anchor, visible_zones }`, and runs every session
+-- step on it: next view, replaced view, view change, anchor search, merge, zones, latch,
 -- settle, completion. `t` is seconds since the run began.
 --
 -- run   = { needles, zone_ids, views = { { id, await } }, presence, spatial,
@@ -201,6 +201,9 @@ function run_ops.tick(input)
     end
     if s.awaiting_next then
         propose_next(s, rules, scored)
+        return answer(s, run)
+    end
+    if session_steps.replaced(s, run, rules, scored) then
         return answer(s, run)
     end
     track_view(s, scored)

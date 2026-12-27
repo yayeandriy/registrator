@@ -100,6 +100,21 @@ local function scored(rows, matched, total, extra)
     }
 end
 
+-- `v` as it reads with its surplus gone.
+function verdict.without_surplus(v)
+    local rows = {}
+    for _, r in ipairs(v.rows or {}) do
+        if r.status ~= "extra" then
+            rows[#rows + 1] = r
+        end
+    end
+    local complete = not v.no_expectations and v.matched == v.total
+    return tables.copy(v, {
+        rows = rows, extra = 0, complete = complete,
+        result = decide(v.no_expectations, complete and (v.incorrect or 0) == 0),
+    })
+end
+
 local function presence_label(o)
     if text.is_ocr(o.match_kind) then
         return text.first(o.ocr_values) or o.matched_label or ""
