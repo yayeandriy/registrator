@@ -3,8 +3,8 @@
 -- Each step calls the session op hosts used to call one by one, on a copy
 -- of its input as if it had crossed the host boundary.
 --
--- Needs `text`, `tables`, `session`, `session_zones`, `ocr_window`, `verdict` and
--- `verdict_lines` in scope.
+-- Needs `text`, `tables`, `session`, `session_zones`, `ocr_window`, `verdict`,
+-- `verdict_lines` and `verdict_units` in scope.
 
 local steps = {}
 
@@ -336,6 +336,7 @@ function steps.snapshot(s, run)
     if s.result ~= nil and s.first_t ~= nil and s.last_t ~= nil then
         took = math.max(0.0, s.last_t - s.first_t)
     end
+    local rows = s.verdict and s.verdict.rows
     return {
         phase = s.phase,
         verdict = s.verdict,
@@ -347,7 +348,7 @@ function steps.snapshot(s, run)
         finishable = s.result == nil and s.phase == "scored" and steps.awaits(run, s.latched_view),
         rescannable = #(run.views or {}) > 1 and session.rescan(steps.rescan_input(s)).failed,
         reopenable = s.result ~= nil and #(run.views or {}) > 1,
-        marks = verdict_lines.marks(s.verdict and s.verdict.rows, s.reads),
+        marks = verdict_units.mark(verdict_lines.marks(rows, s.reads), rows, s.reads, run.objects),
     }
 end
 

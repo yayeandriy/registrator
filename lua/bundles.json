@@ -134,6 +134,7 @@
       "ocr_window",
       "inspect_view",
       "verdict_lines",
+      "verdict_units",
       "verdict",
       "session",
       "session_zones",

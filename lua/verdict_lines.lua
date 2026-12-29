@@ -39,6 +39,8 @@ local function outcome(status)
     return "fail"
 end
 
+lines.outcome = outcome
+
 local RANK = { fail = 1, pending = 2, pass = 3 }
 
 local function facts_by_id(objects)

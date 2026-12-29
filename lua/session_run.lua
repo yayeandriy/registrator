@@ -21,13 +21,15 @@
 -- settle, completion. `t` is seconds since the run began.
 --
 -- run   = { needles, zone_ids, views = { { id, await } }, presence, spatial,
---           objects = { { id, routines, group?, wrapper? } } }
+--           objects = { { id, routines, group?, wrapper?, anchor?, classes?,
+--                         texts?, inner_classes?, inner_texts? } } }
 -- rules = { window, miss_hold, view_dwell, next_view, anchor_timeout,
 --           finish, text_reads = "frame"|"window"|"view" }
 -- snapshot = { phase, verdict?, view_id?, views_done = { { view_id, result,
 --              verdict?, took? } }, result?, standing?, took?, finishable,
 --              rescannable, reopenable, marks }
--- `marks` colour the reads of the last `reads` tick (`verdict_lines.marks`).
+-- `marks` colour the reads of the last `reads` tick (`verdict_lines.marks`),
+-- and say which make up a component's box or an anchor's (`verdict_units`).
 -- `standing` is the result a run kept now is kept with (`session.standing`).
 -- phase = "reading"|"awaiting_view"|"next_view"|"searching_anchor"|
 --         "anchor_missing"|"scored"
@@ -121,7 +123,14 @@ function run_ops.reads(input)
     s.facts = facts
     s.reads = {}
     for i, read in ipairs(reads) do
-        s.reads[i] = { kind = read.kind, label = read.label }
+        s.reads[i] = {
+            kind = read.kind,
+            label = read.label,
+            x = read.x,
+            y = read.y,
+            width = read.width,
+            height = read.height,
+        }
     end
     w.frames[#w.frames + 1] = { t = t, detections = tables.deep(reads) }
     while #w.frames > (rules.window or 1) do

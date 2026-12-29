@@ -48,6 +48,7 @@ local suites = {
     "test_report_catalog.lua",
     "test_report_runs.lua",
     "test_verdict_lines.lua",
+    "test_verdict_units.lua",
     "test_populate.lua",
     "test_detect.lua",
 }
