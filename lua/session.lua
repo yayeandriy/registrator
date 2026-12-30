@@ -24,10 +24,12 @@
 --                    presence_scored } -> { ready }
 --     Every engine asked for has finished its tick.
 --   anchor_search { ticks, fail_frames, tick_ms } -> { ticks, missing }
---   router_completion { ready, any_value, seen, started, fail_ticks,
---                       fail_frames, tick_ms }
---     -> { result? = "pass"|"fail", fail_ticks, started }
+--   router_completion { ready, any_value, defaultable, seen, started,
+--                       fail_ticks, fail_frames, tick_ms }
+--     -> { result? = "pass"|"fail", use_defaults?, fail_ticks, started }
 --     `seen`: this picture read anything; `started` is handed back.
+--     `defaultable`: what is still unread all has a default; after the grace
+--     it passes with `use_defaults`.
 --   ticks_for_frames { frames, tick_ms } -> { ticks }
 --   stop        { verdict? } -> { result }  (operator stop: the still's result)
 --   run_stop    { verdict?, on_view?, views = { "<id>" },
@@ -366,12 +368,19 @@ function session.router_completion(input)
     if input.ready then
         return { result = "pass", fail_ticks = 0, started = started }
     end
-    if input.any_value or not started then
+    if not started or (input.any_value and not input.defaultable) then
         return { fail_ticks = 0, started = started }
     end
     local ticks = (input.fail_ticks or 0) + 1
     local grace = session.ticks(math.max(1, input.fail_frames or 1), input.tick_ms)
-    return { result = ticks >= grace and "fail" or nil, fail_ticks = ticks, started = true }
+    if ticks < grace then
+        return { fail_ticks = ticks, started = true }
+    end
+    -- All that is left to wait for has a default: the scan passes with them.
+    if input.defaultable then
+        return { result = "pass", use_defaults = true, fail_ticks = ticks, started = true }
+    end
+    return { result = "fail", fail_ticks = ticks, started = true }
 end
 
 return session

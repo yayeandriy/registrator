@@ -144,6 +144,17 @@ t.eq(r.result, nil, "one unmatched tick is not a fail")
 r = session.router_completion({ started = r.started, fail_ticks = r.fail_ticks, fail_frames = 12, tick_ms = 700 })
 t.eq(r.result, "fail", "a started scan fails after the grace")
 
+local waits = { any_value = true, defaultable = true, started = true, fail_ticks = 0, fail_frames = 12, tick_ms = 700 }
+local first = session.router_completion(waits)
+t.eq(first.result, nil, "a default waits out the grace")
+t.eq(first.fail_ticks, 1, "even beside a value already read")
+waits.fail_ticks = first.fail_ticks
+local late = session.router_completion(waits)
+t.eq(late.result, "pass", "then the scan passes with the defaults")
+t.eq(late.use_defaults, true, "and says to take them")
+local unseen = session.router_completion({ defaultable = true, fail_ticks = 9, fail_frames = 12, tick_ms = 700 })
+t.eq(unseen.use_defaults, nil, "no default before anything is read")
+
 -- Zones: a visible zone locks once; the other stays pending.
 local live = { rows = { { object_id = "pin", label = "pin", status = "matched" } } }
 local visible = { { object_id = "a", member_ids = { "pin" } } }
